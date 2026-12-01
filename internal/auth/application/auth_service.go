@@ -33,6 +33,11 @@ func (s *authService) Login(ctx context.Context, cmd in.LoginCommand) (domain.To
 	if !creds.Active {
 		return domain.Token{}, domain.ErrUserInactive
 	}
+	// Va después de la contraseña a propósito (SPEC 02, C8): con una
+	// contraseña incorrecta la respuesta sigue siendo el 401 genérico.
+	if !creds.EmailVerified {
+		return domain.Token{}, domain.ErrEmailNotVerified
+	}
 
 	return s.tokens.Issue(domain.Claims{Subject: creds.UserID, Role: creds.Role})
 }

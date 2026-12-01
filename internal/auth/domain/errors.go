@@ -10,6 +10,11 @@ var (
 	// ErrUserInactive indica que las credenciales son correctas pero el
 	// usuario no puede autenticarse (inactivo o borrado).
 	ErrUserInactive = errors.New("user inactive")
+	// ErrEmailNotVerified indica que la contraseña es correcta pero el
+	// usuario todavía no confirmó su correo (SPEC 02). Solo se devuelve
+	// después de validar la contraseña: quien la recibe ya demostró
+	// conocerla, así que no revela si el correo existe.
+	ErrEmailNotVerified = errors.New("email not verified")
 	// ErrInvalidToken cubre token malformado, firma inválida o expirado.
 	ErrInvalidToken = errors.New("invalid token")
 )

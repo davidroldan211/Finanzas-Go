@@ -1,0 +1,233 @@
+package email
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"net"
+	"net/textproto"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeSMTP es un servidor SMTP mínimo en 127.0.0.1 para probar el
+// adaptador sin red. Con offerSTARTTLS anuncia la extensión (y no la
+// implementa: solo sirve para probar que el cliente la pide).
+type fakeSMTP struct {
+	ln            net.Listener
+	offerSTARTTLS bool
+
+	mu       sync.Mutex
+	commands []string
+	data     string
+	done     chan struct{}
+}
+
+func startFakeSMTP(t *testing.T, offerSTARTTLS bool) *fakeSMTP {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	f := &fakeSMTP{ln: ln, offerSTARTTLS: offerSTARTTLS, done: make(chan struct{})}
+	t.Cleanup(func() { _ = ln.Close() })
+	go f.serve()
+	return f
+}
+
+func (f *fakeSMTP) port() int { return f.ln.Addr().(*net.TCPAddr).Port }
+
+func (f *fakeSMTP) serve() {
+	defer close(f.done)
+	conn, err := f.ln.Accept()
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	r := bufio.NewReader(conn)
+	reply := func(s string) { _, _ = conn.Write([]byte(s + "\r\n")) }
+
+	reply("220 localhost ESMTP fake")
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		line = strings.TrimRight(line, "\r\n")
+		f.mu.Lock()
+		f.commands = append(f.commands, line)
+		f.mu.Unlock()
+
+		verb := strings.ToUpper(strings.SplitN(line, " ", 2)[0])
+		switch {
+		case verb == "EHLO":
+			if f.offerSTARTTLS {
+				reply("250-localhost")
+				reply("250 STARTTLS")
+			} else {
+				reply("250-localhost")
+				reply("250 PIPELINING")
+			}
+		case verb == "MAIL", verb == "RCPT":
+			reply("250 OK")
+		case verb == "DATA":
+			reply("354 fin con <CRLF>.<CRLF>")
+			var b strings.Builder
+			for {
+				l, err := r.ReadString('\n')
+				if err != nil {
+					return
+				}
+				if l == ".\r\n" {
+					break
+				}
+				b.WriteString(l)
+			}
+			f.mu.Lock()
+			f.data = b.String()
+			f.mu.Unlock()
+			reply("250 OK queued")
+		case verb == "QUIT":
+			reply("221 adiós")
+			return
+		default:
+			reply("502 no implementado")
+		}
+	}
+}
+
+func (f *fakeSMTP) wait(t *testing.T) {
+	t.Helper()
+	select {
+	case <-f.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("fake SMTP server did not finish")
+	}
+}
+
+func TestSendVerificationCode_DeliversPlainTextMessage(t *testing.T) {
+	srv := startFakeSMTP(t, false)
+	s := NewSMTPSender(SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "no-responder@ejemplo.co"})
+	s.now = func() time.Time { return time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC) }
+
+	if err := s.SendVerificationCode(context.Background(), "ana@ejemplo.co", "042042"); err != nil {
+		t.Fatalf("SendVerificationCode returned error: %v", err)
+	}
+	srv.wait(t)
+
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	for _, want := range []string{"MAIL FROM:<no-responder@ejemplo.co>", "RCPT TO:<ana@ejemplo.co>"} {
+		if !containsLine(srv.commands, want) {
+			t.Fatalf("expected command %q, got %v", want, srv.commands)
+		}
+	}
+	for _, want := range []string{
+		"To: ana@ejemplo.co\r\n",
+		"Subject: =?UTF-8?q?",
+		"Content-Type: text/plain; charset=UTF-8\r\n",
+		"\r\n    042042\r\n",
+		"Vence en 15 minutos",
+	} {
+		if !strings.Contains(srv.data, want) {
+			t.Fatalf("expected %q in message, got:\n%s", want, srv.data)
+		}
+	}
+}
+
+func TestSendVerificationCode_RejectsLineBreaksWithoutConnecting(t *testing.T) {
+	cases := map[string]SMTPConfig{
+		"destinatario": {Host: "127.0.0.1", Port: 1, From: "no-responder@ejemplo.co"},
+		"remitente":    {Host: "127.0.0.1", Port: 1, From: "no-responder@ejemplo.co\r\nBcc: otro@ejemplo.co"},
+	}
+	for name, cfg := range cases {
+		t.Run(name, func(t *testing.T) {
+			to := "ana@ejemplo.co"
+			if name == "destinatario" {
+				to = "ana@ejemplo.co\r\nBcc: otro@ejemplo.co"
+			}
+			// Port 1 no tiene servidor: si intentara conectar, el error sería
+			// de dial, no ErrHeaderInjection.
+			err := NewSMTPSender(cfg).SendVerificationCode(context.Background(), to, "042042")
+			if !errors.Is(err, ErrHeaderInjection) {
+				t.Fatalf("expected ErrHeaderInjection, got %v", err)
+			}
+		})
+	}
+}
+
+func TestSendVerificationCode_RequireTLS_FailsWithoutSTARTTLS(t *testing.T) {
+	srv := startFakeSMTP(t, false)
+	s := NewSMTPSender(SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "no-responder@ejemplo.co", RequireTLS: true})
+
+	err := s.SendVerificationCode(context.Background(), "ana@ejemplo.co", "042042")
+	if !errors.Is(err, ErrSTARTTLSRequired) {
+		t.Fatalf("expected ErrSTARTTLSRequired, got %v", err)
+	}
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	for _, c := range srv.commands {
+		if strings.HasPrefix(strings.ToUpper(c), "MAIL") || strings.HasPrefix(strings.ToUpper(c), "RCPT") {
+			t.Fatalf("no command after EHLO expected, got %v", srv.commands)
+		}
+	}
+}
+
+func TestSendVerificationCode_UsesSTARTTLSWhenOffered(t *testing.T) {
+	srv := startFakeSMTP(t, true)
+	s := NewSMTPSender(SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "no-responder@ejemplo.co", RequireTLS: true})
+
+	// El servidor falso responde 502 a STARTTLS: lo que importa es que el
+	// cliente lo pidió y no siguió en texto plano.
+	if err := s.SendVerificationCode(context.Background(), "ana@ejemplo.co", "042042"); err == nil {
+		t.Fatal("expected an error when STARTTLS fails")
+	}
+	srv.wait(t)
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if !containsLine(srv.commands, "STARTTLS") || containsPrefix(srv.commands, "MAIL") {
+		t.Fatalf("expected STARTTLS and no MAIL, got %v", srv.commands)
+	}
+}
+
+func TestSendVerificationCode_PlaintextOnlyToLoopback(t *testing.T) {
+	for _, host := range []string{"smtp.ejemplo.co", "10.0.0.9"} {
+		s := NewSMTPSender(SMTPConfig{Host: host, Port: 25, From: "no-responder@ejemplo.co"})
+		if err := s.SendVerificationCode(context.Background(), "ana@ejemplo.co", "042042"); !errors.Is(err, ErrPlaintextRemote) {
+			t.Fatalf("host %q: expected ErrPlaintextRemote, got %v", host, err)
+		}
+	}
+	for _, host := range []string{"localhost", "127.0.0.1", "::1"} {
+		if !isLoopbackHost(host) {
+			t.Fatalf("expected %q to be treated as loopback", host)
+		}
+	}
+}
+
+func TestStageError_DropsServerText(t *testing.T) {
+	err := stageError("rcpt", &textproto.Error{Code: 550, Msg: "<ana@ejemplo.co> no existe"})
+	if strings.Contains(err.Error(), "ana@ejemplo.co") || !strings.Contains(err.Error(), "550") {
+		t.Fatalf("expected only the SMTP code, got %q", err.Error())
+	}
+}
+
+func containsLine(lines []string, want string) bool {
+	for _, l := range lines {
+		if l == want {
+			return true
+		}
+	}
+	return false
+}
+
+func containsPrefix(lines []string, prefix string) bool {
+	for _, l := range lines {
+		if strings.HasPrefix(strings.ToUpper(l), prefix) {
+			return true
+		}
+	}
+	return false
+}

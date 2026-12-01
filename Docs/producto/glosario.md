@@ -14,6 +14,12 @@ La columna **En la interfaz** indica cómo se le muestra al usuario cuando el t�
 | **Administrador** | Persona que opera la plataforma. Puede gestionar usuarios (por ejemplo, desactivarlos), pero no ve sus datos financieros. | — |
 | **Visitante** | Persona que aún no tiene cuenta o no ha iniciado sesión. | — |
 
+## Identidad
+
+| Término | Definición | En la interfaz |
+|---|---|---|
+| **Código de verificación** | Número de 6 dígitos de un solo uso que la app envía al correo del usuario para comprobar que el correo es suyo. Vence a los 15 minutos y admite 5 intentos. Pedir uno nuevo invalida el anterior. Es una credencial: nunca se guarda en claro. | "Código" |
+
 ## Dinero y monedas
 
 | Término | Definición | En la interfaz |

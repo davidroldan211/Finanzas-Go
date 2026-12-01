@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -12,10 +13,12 @@ import (
 )
 
 type Config struct {
-	Database DatabaseConfig
-	JWT      JWTConfig
-	Server   ServerConfig
-	App      AppConfig
+	Database     DatabaseConfig
+	JWT          JWTConfig
+	Server       ServerConfig
+	App          AppConfig
+	SMTP         SMTPConfig
+	Verification VerificationConfig
 }
 
 type DatabaseConfig struct {
@@ -42,6 +45,35 @@ type AppConfig struct {
 	Environment string `validate:"required"`
 }
 
+// SMTPConfig es la conexión al servidor de correo (SPEC 02). En local apunta
+// a Mailpit; el proveedor de producción se elige antes de F6.
+type SMTPConfig struct {
+	Host     string
+	Port     int
+	Username string // vacío = sin autenticación (Mailpit)
+	Password string
+	From     string
+	// RequireTLS exige STARTTLS. Es true en todo entorno salvo development.
+	RequireTLS bool
+}
+
+// VerificationConfig guarda la clave con la que se hashean los códigos de
+// verificación. Es un secreto de la plataforma: no tiene valor por defecto.
+type VerificationConfig struct {
+	CodeKey string
+}
+
+// MinVerificationCodeKeyBytes es el largo mínimo de VERIFICATION_CODE_KEY.
+const MinVerificationCodeKeyBytes = 32
+
+// Errores de configuración obligatoria (SPEC 02). El servidor no arranca
+// con cualquiera de ellos.
+var (
+	ErrMissingCodeKey = errors.New("config: falta VERIFICATION_CODE_KEY")
+	ErrShortCodeKey   = fmt.Errorf("config: VERIFICATION_CODE_KEY debe tener al menos %d bytes", MinVerificationCodeKeyBytes)
+	ErrMissingSMTP    = errors.New("config: faltan SMTP_HOST, SMTP_PORT o SMTP_FROM")
+)
+
 func LoadConfig() (*Config, error) {
 
 	err := godotenv.Load()
@@ -50,6 +82,12 @@ func LoadConfig() (*Config, error) {
 		log.Fatal("Error loading .env file")
 	}
 
+	return fromEnv()
+}
+
+// fromEnv arma la configuración desde las variables de entorno ya cargadas
+// y valida las obligatorias. Separada de LoadConfig para probarla sin .env.
+func fromEnv() (*Config, error) {
 	jwtExpiresIn, err := time.ParseDuration(getEnv("JWT_EXPIRES_IN", "24h"))
 
 	if err != nil {
@@ -77,8 +115,36 @@ func LoadConfig() (*Config, error) {
 		App: AppConfig{
 			Environment: getEnv("APP_ENV", "development"),
 		},
+		SMTP: SMTPConfig{
+			Host:     os.Getenv("SMTP_HOST"),
+			Port:     getEnvAsInt("SMTP_PORT", 0),
+			Username: os.Getenv("SMTP_USERNAME"),
+			Password: os.Getenv("SMTP_PASSWORD"),
+			From:     os.Getenv("SMTP_FROM"),
+		},
+		Verification: VerificationConfig{
+			CodeKey: os.Getenv("VERIFICATION_CODE_KEY"),
+		},
+	}
+	Config.SMTP.RequireTLS = !Config.IsDevelopment()
+
+	if err := Config.validateRequired(); err != nil {
+		return nil, err
 	}
 	return Config, nil
+}
+
+// validateRequired revisa los valores que no tienen default seguro.
+func (c *Config) validateRequired() error {
+	switch {
+	case c.Verification.CodeKey == "":
+		return ErrMissingCodeKey
+	case len(c.Verification.CodeKey) < MinVerificationCodeKeyBytes:
+		return ErrShortCodeKey
+	case c.SMTP.Host == "" || c.SMTP.Port == 0 || c.SMTP.From == "":
+		return ErrMissingSMTP
+	}
+	return nil
 }
 func (c *Config) IsDevelopment() bool {
 	return c.App.Environment == "development"

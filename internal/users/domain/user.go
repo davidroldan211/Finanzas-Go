@@ -146,6 +146,18 @@ func validateUserFields(email, firstName, lastName string) map[string]string {
 	return fields
 }
 
+// MarkEmailVerified registra que el usuario confirmó su correo en now. Es
+// idempotente: si ya estaba verificado, conserva la fecha original.
+func (u *User) MarkEmailVerified(now time.Time) {
+	if u.EmailVerifiedAt != nil {
+		return
+	}
+	u.EmailVerifiedAt = &now
+}
+
+// IsEmailVerified indica si el usuario ya confirmó su correo.
+func (u *User) IsEmailVerified() bool { return u.EmailVerifiedAt != nil }
+
 // GetFullName retorna el nombre completo del usuario.
 func (u *User) GetFullName() string {
 	return u.FirstName + " " + u.LastName

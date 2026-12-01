@@ -1,0 +1,88 @@
+package config
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+// setValidEnv deja un entorno mínimo válido. Las claves se arman en tiempo
+// de ejecución: ninguna es un secreto real.
+func setValidEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("SMTP_HOST", "localhost")
+	t.Setenv("SMTP_PORT", "1025")
+	t.Setenv("SMTP_FROM", "no-responder@ejemplo.co")
+	t.Setenv("SMTP_USERNAME", "")
+	t.Setenv("SMTP_PASSWORD", "")
+	t.Setenv("VERIFICATION_CODE_KEY", strings.Repeat("k", MinVerificationCodeKeyBytes))
+}
+
+func TestFromEnv_Valid(t *testing.T) {
+	setValidEnv(t)
+
+	cfg, err := fromEnv()
+	if err != nil {
+		t.Fatalf("fromEnv returned error: %v", err)
+	}
+	if cfg.SMTP.Host != "localhost" || cfg.SMTP.Port != 1025 || cfg.SMTP.From != "no-responder@ejemplo.co" {
+		t.Fatalf("SMTP not loaded: %+v", cfg.SMTP)
+	}
+	if len(cfg.Verification.CodeKey) != MinVerificationCodeKeyBytes {
+		t.Fatalf("code key not loaded")
+	}
+}
+
+func TestFromEnv_RequiredValues(t *testing.T) {
+	cases := []struct {
+		name  string
+		key   string
+		value string
+		want  error
+	}{
+		{"sin VERIFICATION_CODE_KEY", "VERIFICATION_CODE_KEY", "", ErrMissingCodeKey},
+		{"VERIFICATION_CODE_KEY de 31 bytes", "VERIFICATION_CODE_KEY", strings.Repeat("k", MinVerificationCodeKeyBytes-1), ErrShortCodeKey},
+		{"sin SMTP_HOST", "SMTP_HOST", "", ErrMissingSMTP},
+		{"sin SMTP_PORT", "SMTP_PORT", "", ErrMissingSMTP},
+		{"SMTP_PORT no numérico", "SMTP_PORT", "veinticinco", ErrMissingSMTP},
+		{"sin SMTP_FROM", "SMTP_FROM", "", ErrMissingSMTP},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setValidEnv(t)
+			t.Setenv(tc.key, tc.value)
+
+			cfg, err := fromEnv()
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, err)
+			}
+			if cfg != nil {
+				t.Fatal("expected no config when a required value is invalid")
+			}
+		})
+	}
+}
+
+func TestFromEnv_RequireTLSOnlyOffInDevelopment(t *testing.T) {
+	cases := map[string]bool{
+		"development": false,
+		"production":  true,
+		"test":        true,
+		"staging":     true,
+	}
+	for env, want := range cases {
+		t.Run(env, func(t *testing.T) {
+			setValidEnv(t)
+			t.Setenv("APP_ENV", env)
+
+			cfg, err := fromEnv()
+			if err != nil {
+				t.Fatalf("fromEnv returned error: %v", err)
+			}
+			if cfg.SMTP.RequireTLS != want {
+				t.Fatalf("APP_ENV=%s: expected RequireTLS=%v, got %v", env, want, cfg.SMTP.RequireTLS)
+			}
+		})
+	}
+}

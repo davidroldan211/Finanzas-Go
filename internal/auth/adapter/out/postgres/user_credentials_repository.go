@@ -40,5 +40,7 @@ func (r *userCredentialsRepository) FindByEmail(ctx context.Context, email strin
 		PasswordHash: m.Password,
 		Role:         m.Role,
 		Active:       m.IsActive,
+		// EmailVerified decide si el login puede emitir token (SPEC 02).
+		EmailVerified: m.EmailVerifiedAt != nil,
 	}, nil
 }

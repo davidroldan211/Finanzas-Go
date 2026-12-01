@@ -166,3 +166,23 @@ func TestNewUser_EmailNotVerified(t *testing.T) {
 		t.Fatalf("expected EmailVerifiedAt nil, got %v", u.EmailVerifiedAt)
 	}
 }
+
+// --- SPEC 02: correo verificado ---
+
+func TestMarkEmailVerified_IsIdempotent(t *testing.T) {
+	u, err := NewUser("ana@ejemplo.co", "Ana", "Pérez", "hashed", RoleUser)
+	if err != nil {
+		t.Fatalf("NewUser returned error: %v", err)
+	}
+	if u.IsEmailVerified() {
+		t.Fatal("a new user must not be verified")
+	}
+
+	first := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	u.MarkEmailVerified(first)
+	u.MarkEmailVerified(first.Add(time.Hour))
+
+	if !u.IsEmailVerified() || !u.EmailVerifiedAt.Equal(first) {
+		t.Fatalf("expected EmailVerifiedAt to stay at the first time, got %v", u.EmailVerifiedAt)
+	}
+}
