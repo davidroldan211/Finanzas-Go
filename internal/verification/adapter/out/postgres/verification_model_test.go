@@ -64,3 +64,17 @@ func TestVerificationToDomain_ToModel_RoundTrip(t *testing.T) {
 		t.Fatalf("expected round-tripped CooldownUntil %v, got %v", cooldown, back.CooldownUntil)
 	}
 }
+
+func TestVerificationMappers_UserIDAndPurpose_RoundTrip(t *testing.T) {
+	userID := uuid.New()
+	m := &verificationModel{ID: uuid.New(), UserID: userID, Email: "a@b.com", Purpose: "email_verification"}
+
+	v := toDomain(m)
+	if v.UserID != userID || v.Purpose != "email_verification" {
+		t.Fatalf("UserID/Purpose lost in toDomain: %+v", v)
+	}
+	back := toModel(v)
+	if back.UserID != userID || back.Purpose != "email_verification" {
+		t.Fatalf("UserID/Purpose lost in toModel: %+v", back)
+	}
+}
