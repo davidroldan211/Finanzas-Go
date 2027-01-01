@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -100,5 +101,27 @@ func TestReadEnv_DatabaseWithoutServerSecrets(t *testing.T) {
 	got := readEnv().Database
 	if got.Host != "db.local" || got.Port != 5433 || got.Name != "finanzas_test" {
 		t.Fatalf("database config not loaded: host=%s port=%d name=%s", got.Host, got.Port, got.Name)
+	}
+}
+
+// SPEC 04: las sesiones no usan JWT_*. El servidor arranca sin esas
+// variables, y un .env antiguo que todavía las tenga no cambia nada.
+func TestFromEnv_IgnoresLegacyTokenVariables(t *testing.T) {
+	setValidEnv(t)
+	t.Setenv("JWT_SECRET", "")
+	t.Setenv("JWT_EXPIRES_IN", "")
+	without, err := fromEnv()
+	if err != nil {
+		t.Fatalf("fromEnv without JWT_* returned error: %v", err)
+	}
+
+	t.Setenv("JWT_SECRET", "valor-antiguo")
+	t.Setenv("JWT_EXPIRES_IN", "no-es-una-duracion")
+	with, err := fromEnv()
+	if err != nil {
+		t.Fatalf("fromEnv with JWT_* returned error: %v", err)
+	}
+	if !reflect.DeepEqual(without, with) {
+		t.Fatal("JWT_* must not change the configuration")
 	}
 }

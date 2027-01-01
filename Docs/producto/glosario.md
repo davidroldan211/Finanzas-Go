@@ -20,6 +20,7 @@ La columna **En la interfaz** indica cómo se le muestra al usuario cuando el t�
 |---|---|---|
 | **Código de verificación** | Número de 6 dígitos de un solo uso que la app envía al correo del usuario para comprobar que el correo es suyo. Vence a los 15 minutos y admite 5 intentos. Pedir uno nuevo invalida el anterior. Es una credencial: nunca se guarda en claro. | "Código" |
 | **Correo pendiente** | Correo nuevo que el usuario pidió usar y todavía no confirma con un código de verificación. Mientras tanto, su correo sigue siendo el anterior. | — |
+| **Sesión** | Acceso abierto de un usuario en un dispositivo. Empieza cuando entra y termina cuando la cierra o vence: a los 7 días sin uso, o a los 30 días de haber entrado. Un usuario puede tener varias a la vez. | "Sesión" |
 
 ## Dinero y monedas
 

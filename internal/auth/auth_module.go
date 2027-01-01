@@ -19,19 +19,18 @@ type Module struct {
 	guard   *authhttp.Guard
 }
 
-// NewModule construye el módulo. verifier y tokens son puertos de salida
-// compartidos (satisfechos hoy por *security.BcryptHasher y
-// *security.HMACTokenProvider, construidos una sola vez en main). auth ya
-// no importa config: el secreto y el TTL viven dentro de tokens. dummyHash
-// es el hash ficticio que usa el login (ver application.NewAuthService).
-func NewModule(db *gorm.DB, verifier out.PasswordVerifier, dummyHash string, tokens out.TokenProvider) *Module {
+// NewModule construye el módulo. verifier y tokens son puertos de salida que
+// satisfacen *security.BcryptHasher y *security.SessionTokens, construidos en
+// main. dummyHash es el hash ficticio que usa el login (ver
+// application.NewAuthService).
+func NewModule(db *gorm.DB, verifier out.PasswordVerifier, dummyHash string, tokens out.SessionTokens) *Module {
 	finder := postgres.NewUserCredentialsRepository(db)
-	svc := application.NewAuthService(finder, verifier, dummyHash, tokens)
+	svc := application.NewAuthService(finder, verifier, dummyHash, postgres.NewSessionRepository(db), tokens)
 
 	return &Module{
 		Service: svc,
 		handler: authhttp.NewAuthHandler(svc),
-		guard:   authhttp.NewGuard(tokens),
+		guard:   authhttp.NewGuard(svc),
 	}
 }
 
@@ -43,5 +42,5 @@ func (m *Module) Guard() httpx.AuthGuard {
 
 // RegisterRoutes registra las rutas del módulo auth.
 func (m *Module) RegisterRoutes(router *gin.Engine) {
-	authhttp.SetupAuthRoutes(router, m.handler)
+	authhttp.SetupAuthRoutes(router, m.handler, m.Guard())
 }

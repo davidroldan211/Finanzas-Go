@@ -140,7 +140,7 @@ func TestCreateUser_ValidationError_PopulatesFields(t *testing.T) {
 func TestCreateUser_ExistingEmail_SameResponseAsNewEmail(t *testing.T) {
 	register := func(existing bool) (int, string, *memUserRepository) {
 		repo := &memUserRepository{exists: existing}
-		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil))
+		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil))
 		c, w := newTestContext("POST", "/users", `{"email":"a@b.com","first_name":"Ana","last_name":"Pérez","password":"rio-cometa-azul"}`)
 		h.CreateUser(c)
 		return w.Code, w.Body.String(), repo
@@ -256,7 +256,10 @@ func TestListUsers_NonNumericParams_DefaultToZero(t *testing.T) {
 func setActor(c *gin.Context, id, role string) {
 	c.Set(httpx.CtxUserID, id)
 	c.Set(httpx.CtxUserRole, role)
+	c.Set(httpx.CtxSessionID, testSessionID)
 }
+
+const testSessionID = "55555555-5555-5555-5555-555555555555"
 
 // --- Autorización (GHSA-j36w-x5rp-5f3w) ---
 
@@ -442,7 +445,7 @@ func TestCreateUser_DomainRulesReachTheResponse(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &memUserRepository{}
-			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil))
+			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil))
 			c, w := newTestContext("POST", "/users", tc.body)
 
 			h.CreateUser(c)
@@ -507,3 +510,27 @@ func (fakeHasher) Hash(plain string) (string, error) { return "hashed", nil }
 type noopStarter struct{}
 
 func (noopStarter) Start(ctx context.Context, userID uuid.UUID, email string) error { return nil }
+
+// --- SPEC 04 ---
+
+// Sin el ID de la sesión en el contexto no hay actor: ninguna ruta sigue.
+func TestUserRoutes_WithoutSession_Return401(t *testing.T) {
+	h := NewUserHandler(&stubUserService{}) // cualquier llamada entraría en pánico
+	for name, handler := range map[string]gin.HandlerFunc{
+		"GetUser": h.GetUser, "UpdateUser": h.UpdateUser,
+		"RequestEmailChange": h.RequestEmailChange, "ConfirmEmailChange": h.ConfirmEmailChange,
+	} {
+		for _, session := range []string{"", "no-es-un-uuid", uuid.Nil.String()} {
+			c, w := newTestContext("POST", "/", `{"first_name":"X"}`)
+			c.Params = gin.Params{{Key: "id", Value: fixedUser.ID.String()}}
+			setActor(c, fixedUser.ID.String(), "user")
+			c.Set(httpx.CtxSessionID, session)
+
+			handler(c)
+
+			if w.Code != 401 {
+				t.Errorf("%s with session %q: expected 401, got %d", name, session, w.Code)
+			}
+		}
+	}
+}

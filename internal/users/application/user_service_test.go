@@ -115,10 +115,28 @@ func (h *stubPasswordHasher) Hash(plain string) (string, error) {
 	return "hashed:" + plain, nil
 }
 
+// stubRevoker registra los cierres de sesión (SPEC 04).
+type stubRevoker struct {
+	revoked []uuid.UUID
+	err     error
+	onCall  func()
+}
+
+func (r *stubRevoker) RevokeAll(ctx context.Context, userID uuid.UUID) error {
+	if r.onCall != nil {
+		r.onCall()
+	}
+	r.revoked = append(r.revoked, userID)
+	return r.err
+}
+func (r *stubRevoker) RevokeOthers(ctx context.Context, userID, keepSessionID uuid.UUID) error {
+	return errors.New("unexpected RevokeOthers")
+}
+
 // newTestService arma el servicio sin los puertos del cambio de correo:
 // esos casos de uso se prueban en email_change_test.go.
 func newTestService(repo out.UserRepository, hasher out.PasswordHasher, starter out.EmailVerificationStarter) in.UserService {
-	return NewUserService(repo, hasher, starter, nil, nil, nil)
+	return NewUserService(repo, hasher, starter, nil, nil, nil, &stubRevoker{})
 }
 
 func TestCreate_HashesPassword_NeverStoresPlainText(t *testing.T) {

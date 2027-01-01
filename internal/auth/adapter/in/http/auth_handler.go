@@ -29,5 +29,5 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	c.JSON(nethttp.StatusOK, LoginResponse{Token: token.Value})
+	c.JSON(nethttp.StatusOK, LoginResponse{Token: token})
 }

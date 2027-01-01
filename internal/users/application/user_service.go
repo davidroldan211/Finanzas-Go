@@ -21,6 +21,7 @@ type userService struct {
 	passwords  out.PasswordVerifier
 	emailCodes out.EmailChangeVerifier
 	notifier   out.EmailChangeNotifier
+	sessions   out.SessionRevoker
 	now        func() time.Time
 }
 
@@ -33,10 +34,11 @@ func NewUserService(
 	passwords out.PasswordVerifier,
 	emailCodes out.EmailChangeVerifier,
 	notifier out.EmailChangeNotifier,
+	sessions out.SessionRevoker,
 ) in.UserService {
 	return &userService{
 		repo: repo, hasher: hasher, starter: starter,
-		passwords: passwords, emailCodes: emailCodes, notifier: notifier,
+		passwords: passwords, emailCodes: emailCodes, notifier: notifier, sessions: sessions,
 		now: time.Now,
 	}
 }
@@ -165,6 +167,15 @@ func (s *userService) Update(ctx context.Context, actor in.Actor, cmd in.UpdateU
 	if err := s.repo.Update(ctx, user); err != nil {
 		return nil, err
 	}
+	// Al desactivar se cierran todas las sesiones, para que no revivan si
+	// el usuario se reactiva (SPEC 04, C5). Va después de guardar: así nadie
+	// entra entre los dos pasos. Se hace aunque ya estuviera inactivo, para
+	// poder repetir la petición si este cierre falla.
+	if cmd.IsActive != nil && !*cmd.IsActive {
+		if err := s.sessions.RevokeAll(ctx, user.ID); err != nil {
+			return nil, err
+		}
+	}
 	return user, nil
 }
 
@@ -173,6 +184,11 @@ func (s *userService) Delete(ctx context.Context, id uuid.UUID) error {
 		return domain.ErrInvalidUserID
 	}
 	if _, err := s.repo.FindByID(ctx, id); err != nil {
+		return err
+	}
+	// Primero las sesiones: si cerrarlas falla, el usuario sigue existiendo
+	// y la petición se puede repetir (SPEC 04).
+	if err := s.sessions.RevokeAll(ctx, id); err != nil {
 		return err
 	}
 	return s.repo.Delete(ctx, id)

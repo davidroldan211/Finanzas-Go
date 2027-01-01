@@ -35,7 +35,7 @@ func (r *userCredentialsRepository) FindByEmail(ctx context.Context, email strin
 	}
 
 	return &domain.Credentials{
-		UserID:       m.ID.String(),
+		UserID:       m.ID,
 		Email:        m.Email,
 		PasswordHash: m.Password,
 		Role:         m.Role,

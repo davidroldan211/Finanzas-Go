@@ -107,11 +107,12 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 // false si la ruta no pasó por el guard o los datos no son válidos.
 func actorFrom(c *gin.Context) (in.Actor, bool) {
 	id, err := uuid.Parse(c.GetString(httpx.CtxUserID))
+	sessionID, sessionErr := uuid.Parse(c.GetString(httpx.CtxSessionID))
 	role := c.GetString(httpx.CtxUserRole)
-	if err != nil || id == uuid.Nil || role == "" {
+	if err != nil || sessionErr != nil || id == uuid.Nil || sessionID == uuid.Nil || role == "" {
 		return in.Actor{}, false
 	}
-	return in.Actor{ID: id, Role: role}, true
+	return in.Actor{ID: id, Role: role, SessionID: sessionID}, true
 }
 
 // DeleteUser elimina un usuario.

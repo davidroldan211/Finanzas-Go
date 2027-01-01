@@ -75,7 +75,7 @@ Entidad de negocio y sus invariantes, sin ninguna dependencia de infraestructura
 La interfaz que el módulo expone hacia sus consumidores (típicamente el adaptador HTTP), más los *commands*/*queries* que transportan su entrada. Ejemplo: `users/port/in.UserService` con `CreateUserCommand`, `UpdateUserCommand`.
 
 ### `port/out/`
-Las interfaces que la aplicación necesita del mundo exterior: un repositorio, un hasher de contraseñas, un emisor de tokens. **El puerto lo define quien lo consume** — por eso `users/port/out.PasswordHasher` (un método: `Hash`) y `auth/port/out.PasswordVerifier` (un método: `Matches`) son interfaces distintas aunque las satisfaga el mismo adaptador (`*security.BcryptHasher`): cada módulo pide exactamente lo que usa, ni más ni menos (Interface Segregation).
+Las interfaces que la aplicación necesita del mundo exterior: un repositorio, un hasher de contraseñas, un repositorio de sesiones. **El puerto lo define quien lo consume** — por eso `users/port/out.PasswordHasher` (un método: `Hash`) y `auth/port/out.PasswordVerifier` (un método: `Matches`) son interfaces distintas aunque las satisfaga el mismo adaptador (`*security.BcryptHasher`): cada módulo pide exactamente lo que usa, ni más ni menos (Interface Segregation).
 
 ### `application/`
 Implementa `port/in` orquestando la entidad de dominio a través de `port/out`. **Nunca importa `gin`, `gorm`, `finanzas-api/config` ni `internal/httpx`** — esto se verifica automáticamente con `make arch`. Aquí viven las decisiones de flujo (¿el email ya existe? ¿hay que rehashear la contraseña?), no la tecnología.

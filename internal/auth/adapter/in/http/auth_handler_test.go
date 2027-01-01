@@ -19,14 +19,15 @@ import (
 // auth_routes_test.go (mismo paquete tras la mudanza a adapter/in/http) lo
 // reutiliza.
 type mockAuthUseCase struct {
-	loginFunc func(ctx context.Context, cmd in.LoginCommand) (domain.Token, error)
+	in.AuthService // los métodos que una prueba no define entran en pánico
+	loginFunc      func(ctx context.Context, cmd in.LoginCommand) (string, error)
 }
 
-func (m *mockAuthUseCase) Login(ctx context.Context, cmd in.LoginCommand) (domain.Token, error) {
+func (m *mockAuthUseCase) Login(ctx context.Context, cmd in.LoginCommand) (string, error) {
 	if m.loginFunc != nil {
 		return m.loginFunc(ctx, cmd)
 	}
-	return domain.Token{}, nil
+	return "", nil
 }
 
 func setupRouter(handler *AuthHandler) *gin.Engine {
@@ -38,8 +39,8 @@ func setupRouter(handler *AuthHandler) *gin.Engine {
 
 func TestLoginSuccess(t *testing.T) {
 	mockUseCase := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (domain.Token, error) {
-			return domain.Token{Value: "mocked_token"}, nil
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
+			return "mocked_token", nil
 		},
 	}
 	h := NewAuthHandler(mockUseCase)
@@ -73,8 +74,8 @@ func TestLoginValidationError(t *testing.T) {
 
 func TestLogin_Unauthorized(t *testing.T) {
 	mockUC := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (domain.Token, error) {
-			return domain.Token{}, domain.ErrInvalidCredentials
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
+			return "", domain.ErrInvalidCredentials
 		},
 	}
 	h := NewAuthHandler(mockUC)
@@ -93,8 +94,8 @@ func TestLogin_Unauthorized(t *testing.T) {
 
 func TestLogin_GenericError_DoesNotLeakMessage(t *testing.T) {
 	mockUC := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (domain.Token, error) {
-			return domain.Token{}, errors.New("conexión perdida con postgres en 10.0.0.9")
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
+			return "", errors.New("conexión perdida con postgres en 10.0.0.9")
 		},
 	}
 	h := NewAuthHandler(mockUC)
@@ -115,8 +116,8 @@ func TestLogin_GenericError_DoesNotLeakMessage(t *testing.T) {
 
 func TestLogin_EmailNotVerified_Returns403(t *testing.T) {
 	mockUC := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (domain.Token, error) {
-			return domain.Token{}, domain.ErrEmailNotVerified
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
+			return "", domain.ErrEmailNotVerified
 		},
 	}
 	router := setupRouter(NewAuthHandler(mockUC))

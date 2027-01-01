@@ -21,14 +21,14 @@ func TestLogin_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	mockUseCase := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (domain.Token, error) {
-			return domain.Token{Value: "mocked_token"}, nil
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
+			return "mocked_token", nil
 		},
 	}
 
 	router := gin.New()
 	h := NewAuthHandler(mockUseCase)
-	SetupAuthRoutes(router, h)
+	SetupAuthRoutes(router, h, NewGuard(&stubAuthenticator{}).Handler)
 
 	w := httptest.NewRecorder()
 	reqBody := `{"email":"test@example.com","password":"123456"}`
@@ -45,14 +45,14 @@ func TestLogin_InvalidCredentials(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	mockUseCase := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (domain.Token, error) {
-			return domain.Token{}, domain.ErrInvalidCredentials
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
+			return "", domain.ErrInvalidCredentials
 		},
 	}
 
 	router := gin.New()
 	h := NewAuthHandler(mockUseCase)
-	SetupAuthRoutes(router, h)
+	SetupAuthRoutes(router, h, NewGuard(&stubAuthenticator{}).Handler)
 
 	w := httptest.NewRecorder()
 	reqBody := `{"email":"wrong@example.com","password":"wrongpass"}`
@@ -69,14 +69,14 @@ func TestLogin_WrongMethod(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	mockUseCase := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (domain.Token, error) {
-			return domain.Token{Value: "mocked_token"}, nil
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
+			return "mocked_token", nil
 		},
 	}
 
 	router := gin.New()
 	h := NewAuthHandler(mockUseCase)
-	SetupAuthRoutes(router, h)
+	SetupAuthRoutes(router, h, NewGuard(&stubAuthenticator{}).Handler)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/v1/login", nil)
