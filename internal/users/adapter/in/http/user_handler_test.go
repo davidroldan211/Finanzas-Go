@@ -512,6 +512,9 @@ func (r *memUserRepository) List(ctx context.Context, limit, offset int) ([]*dom
 func (r *memUserRepository) ChangeEmail(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error {
 	return nil
 }
+func (r *memUserRepository) MarkEmailVerified(ctx context.Context, id uuid.UUID, verifiedAt time.Time) error {
+	return nil
+}
 func (r *memUserRepository) SetPassword(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error {
 	u := r.user
 	if u == nil || u.ID != id || !u.IsActive || u.DeletedAt != nil {

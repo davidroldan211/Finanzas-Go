@@ -17,15 +17,16 @@ import (
 )
 
 type stubUserRepository struct {
-	saveFunc          func(ctx context.Context, u *domain.User) error
-	updateFunc        func(ctx context.Context, u *domain.User) error
-	findByIDFunc      func(ctx context.Context, id uuid.UUID) (*domain.User, error)
-	findByEmailFunc   func(ctx context.Context, email string) (*domain.User, error)
-	deleteFunc        func(ctx context.Context, id uuid.UUID) error
-	listFunc          func(ctx context.Context, limit, offset int) ([]*domain.User, error)
-	existsByEmailFunc func(ctx context.Context, email string) (bool, error)
-	changeEmailFunc   func(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error
-	setPasswordFunc   func(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error
+	saveFunc              func(ctx context.Context, u *domain.User) error
+	updateFunc            func(ctx context.Context, u *domain.User) error
+	findByIDFunc          func(ctx context.Context, id uuid.UUID) (*domain.User, error)
+	findByEmailFunc       func(ctx context.Context, email string) (*domain.User, error)
+	deleteFunc            func(ctx context.Context, id uuid.UUID) error
+	listFunc              func(ctx context.Context, limit, offset int) ([]*domain.User, error)
+	existsByEmailFunc     func(ctx context.Context, email string) (bool, error)
+	changeEmailFunc       func(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error
+	markEmailVerifiedFunc func(ctx context.Context, id uuid.UUID, verifiedAt time.Time) error
+	setPasswordFunc       func(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error
 
 	saveCalled          bool
 	existsByEmailCalled bool
@@ -77,6 +78,13 @@ func (s *stubUserRepository) List(ctx context.Context, limit, offset int) ([]*do
 func (s *stubUserRepository) ChangeEmail(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error {
 	if s.changeEmailFunc != nil {
 		return s.changeEmailFunc(ctx, id, email, verifiedAt)
+	}
+	return nil
+}
+
+func (s *stubUserRepository) MarkEmailVerified(ctx context.Context, id uuid.UUID, verifiedAt time.Time) error {
+	if s.markEmailVerifiedFunc != nil {
+		return s.markEmailVerifiedFunc(ctx, id, verifiedAt)
 	}
 	return nil
 }
@@ -608,13 +616,22 @@ func TestCreate_NeverLogsTheEmail(t *testing.T) {
 
 // --- SPEC 02: marcar el correo verificado ---
 
-func TestMarkEmailVerified_UnverifiedUser_SetsDateAndUpdates(t *testing.T) {
+// Guarda solo la fecha: un Update de todo el usuario desharía lo que otra
+// petición cambió entre la lectura y la escritura.
+func TestMarkEmailVerified_UnverifiedUser_WritesOnlyTheDate(t *testing.T) {
 	user := &domain.User{ID: uuid.New(), Email: "ana@ejemplo.co", FirstName: "Ana", LastName: "Pérez", Role: domain.RoleUser}
-	var updated *domain.User
+	var gotID uuid.UUID
+	var gotAt time.Time
+	calls := 0
 	repo := &stubUserRepository{
 		findByIDFunc: func(ctx context.Context, id uuid.UUID) (*domain.User, error) { return user, nil },
 		updateFunc: func(ctx context.Context, u *domain.User) error {
-			updated = u
+			t.Fatal("Update must not be called to verify an email")
+			return nil
+		},
+		markEmailVerifiedFunc: func(ctx context.Context, id uuid.UUID, verifiedAt time.Time) error {
+			calls++
+			gotID, gotAt = id, verifiedAt
 			return nil
 		},
 	}
@@ -625,18 +642,18 @@ func TestMarkEmailVerified_UnverifiedUser_SetsDateAndUpdates(t *testing.T) {
 	if err := svc.MarkEmailVerified(context.Background(), user.ID); err != nil {
 		t.Fatalf("MarkEmailVerified returned error: %v", err)
 	}
-	if updated == nil || updated.EmailVerifiedAt == nil || !updated.EmailVerifiedAt.Equal(fixed) {
-		t.Fatalf("expected Update with EmailVerifiedAt %v, got %+v", fixed, updated)
+	if calls != 1 || gotID != user.ID || !gotAt.Equal(fixed) {
+		t.Fatalf("expected one write of %v for %v, got %d of %v for %v", fixed, user.ID, calls, gotAt, gotID)
 	}
 }
 
-func TestMarkEmailVerified_AlreadyVerified_DoesNotUpdate(t *testing.T) {
+func TestMarkEmailVerified_AlreadyVerified_DoesNotWrite(t *testing.T) {
 	verifiedAt := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	user := &domain.User{ID: uuid.New(), Email: "ana@ejemplo.co", EmailVerifiedAt: &verifiedAt}
 	repo := &stubUserRepository{
 		findByIDFunc: func(ctx context.Context, id uuid.UUID) (*domain.User, error) { return user, nil },
-		updateFunc: func(ctx context.Context, u *domain.User) error {
-			t.Fatal("Update must not be called for an already verified user")
+		markEmailVerifiedFunc: func(ctx context.Context, id uuid.UUID, verifiedAt time.Time) error {
+			t.Fatal("repository must not write for an already verified user")
 			return nil
 		},
 	}
@@ -645,8 +662,22 @@ func TestMarkEmailVerified_AlreadyVerified_DoesNotUpdate(t *testing.T) {
 	if err := svc.MarkEmailVerified(context.Background(), user.ID); err != nil {
 		t.Fatalf("MarkEmailVerified returned error: %v", err)
 	}
-	if !user.EmailVerifiedAt.Equal(verifiedAt) {
-		t.Fatalf("expected the original date to stay, got %v", user.EmailVerifiedAt)
+}
+
+// Incluye al usuario que se elimina entre la lectura y la escritura.
+func TestMarkEmailVerified_PropagatesWriteErrors(t *testing.T) {
+	for _, want := range []error{domain.ErrUserNotFound, errors.New("db down")} {
+		repo := &stubUserRepository{
+			findByIDFunc: func(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+				return &domain.User{ID: id}, nil
+			},
+			markEmailVerifiedFunc: func(ctx context.Context, id uuid.UUID, verifiedAt time.Time) error { return want },
+		}
+		svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
+
+		if err := svc.MarkEmailVerified(context.Background(), uuid.New()); !errors.Is(err, want) {
+			t.Fatalf("expected %v, got %v", want, err)
+		}
 	}
 }
 
