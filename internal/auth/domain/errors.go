@@ -3,6 +3,10 @@ package domain
 import "errors"
 
 var (
+	// ErrUserNotFound lo devuelve out.UserFinder cuando no hay usuario con
+	// ese email. Es interno: Login lo convierte en ErrInvalidCredentials y
+	// nunca llega al cliente.
+	ErrUserNotFound = errors.New("user not found")
 	// ErrInvalidCredentials cubre tanto email desconocido como password
 	// incorrecta: deliberadamente indistinguibles, defensa contra
 	// enumeración de usuarios.
