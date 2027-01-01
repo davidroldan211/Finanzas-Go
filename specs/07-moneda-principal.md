@@ -1,6 +1,6 @@
 # SPEC 07 — Elegir la moneda principal
 
-> **Estado:** aprobado
+> **Estado:** Implementado
 > **Tipo:** feat
 > **Depende de:** SPEC 01, SPEC 03, SPEC 04
 > **Historias:** HU-20
@@ -179,7 +179,7 @@ El perfil (`GET`, `PUT` y el listado de `/api/v1/users`) no cambia y no incluye 
 
 ## 6. Criterios de aceptación
 
-- [ ] `make ci` y `make golangci` pasan. (`golangci` en el CI si no está instalado en local)
+- [x] `make ci` y `make golangci` pasan. (`golangci` en el CI si no está instalado en local)
 - [x] `make arch` pasa, e `internal/shared/money` importa solo la librería estándar.
 - [x] La migración 00008 aplica y revierte limpio, y deja en COP a un usuario creado antes de ella. (prueba manual y job Migraciones)
 - [x] De punta a punta: un usuario nuevo tiene COP, la cambia a USD y la lectura siguiente devuelve USD. (prueba manual)
