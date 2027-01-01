@@ -19,6 +19,11 @@ var (
 	// después de validar la contraseña: quien la recibe ya demostró
 	// conocerla, así que no revela si el correo existe.
 	ErrEmailNotVerified = errors.New("email not verified")
-	// ErrInvalidToken cubre token malformado, firma inválida o expirado.
+	// ErrInvalidToken cubre un token desconocido, de una sesión cerrada o
+	// vencida, y de un usuario inactivo o eliminado. No se distinguen.
 	ErrInvalidToken = errors.New("invalid token")
+	// ErrSessionNotFound lo devuelve el repositorio cuando ninguna sesión
+	// tiene ese token. Es interno: se convierte en ErrInvalidToken y nunca
+	// llega al cliente.
+	ErrSessionNotFound = errors.New("session not found")
 )

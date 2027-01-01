@@ -146,8 +146,6 @@ jobs:
           DB_PASSWORD=finanzas_ci
           DB_NAME=finanzas_ci
           DB_SSLMODE=disable
-          JWT_SECRET=ci-only-not-a-secret
-          JWT_EXPIRES_IN=24h
           SERVER_HOST=localhost
           SERVER_PORT=8080
           APP_ENV=test

@@ -28,13 +28,14 @@ type changeWorld struct {
 	taken bool
 	calls []string
 
-	startErr, confirmErr, changeErr, noticeErr error
+	startErr, confirmErr, changeErr, noticeErr, revokeErr error
 
 	startedEmail string
 	delivered    bool
 	savedEmail   string
 	savedAt      time.Time
 	noticeTo     string
+	keptSession  uuid.UUID
 }
 
 func (w *changeWorld) log(c string) { w.calls = append(w.calls, c) }
@@ -59,6 +60,16 @@ func (w *changeWorld) SendEmailChangedNotice(ctx context.Context, to string) err
 	w.log("notice")
 	w.noticeTo = to
 	return w.noticeErr
+}
+
+func (w *changeWorld) RevokeAll(ctx context.Context, userID uuid.UUID) error {
+	w.log("revoke-all")
+	return w.revokeErr
+}
+func (w *changeWorld) RevokeOthers(ctx context.Context, userID, keepSessionID uuid.UUID) error {
+	w.log("revoke-others")
+	w.keptSession = keepSessionID
+	return w.revokeErr
 }
 
 func newChangeWorld() *changeWorld {
@@ -94,12 +105,17 @@ func (w *changeWorld) service() *userService {
 			return nil
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{}, w, w, w).(*userService)
+	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{}, w, w, w, w).(*userService)
 	svc.now = func() time.Time { return changeNow }
 	return svc
 }
 
-func (w *changeWorld) self() in.Actor { return in.Actor{ID: w.user.ID, Role: w.user.Role} }
+// currentSession es la sesión con la que llegan las peticiones de self.
+var currentSession = uuid.MustParse("55555555-5555-5555-5555-555555555555")
+
+func (w *changeWorld) self() in.Actor {
+	return in.Actor{ID: w.user.ID, Role: w.user.Role, SessionID: currentSession}
+}
 
 func (w *changeWorld) request(actor in.Actor, newEmail, password string) error {
 	return w.service().RequestEmailChange(context.Background(), actor, in.RequestEmailChangeCommand{
@@ -232,9 +248,12 @@ func TestConfirmEmailChange_SavesProvenEmailThenNotifiesPreviousOne(t *testing.T
 		t.Fatalf("ConfirmEmailChange returned error: %v", err)
 	}
 
-	w.assertCalls(t, "find,confirm,change,notice")
+	w.assertCalls(t, "find,confirm,revoke-others,change,notice")
 	if w.savedEmail != pendingEmail || !w.savedAt.Equal(changeNow) {
 		t.Fatalf("expected the proven email verified now, got %q at %v", w.savedEmail, w.savedAt)
+	}
+	if w.keptSession != currentSession {
+		t.Fatalf("expected the current session to be kept, got %v", w.keptSession)
 	}
 	if w.noticeTo != oldEmail {
 		t.Fatalf("expected the notice to go to the previous email, got %q", w.noticeTo)
@@ -250,8 +269,9 @@ func TestConfirmEmailChange_Failures(t *testing.T) {
 		calls string
 	}{
 		{"código inválido", func(w *changeWorld) { w.confirmErr = domain.ErrInvalidEmailCode }, domain.ErrInvalidEmailCode, "find,confirm"},
-		{"correo ocupado entretanto", func(w *changeWorld) { w.changeErr = domain.ErrEmailTaken }, domain.ErrInvalidEmailCode, "find,confirm,change"},
-		{"falla de la base", func(w *changeWorld) { w.changeErr = boom }, boom, "find,confirm,change"},
+		{"correo ocupado entretanto", func(w *changeWorld) { w.changeErr = domain.ErrEmailTaken }, domain.ErrInvalidEmailCode, "find,confirm,revoke-others,change"},
+		{"no se pudieron cerrar las demás sesiones", func(w *changeWorld) { w.revokeErr = boom }, boom, "find,confirm,revoke-others"},
+		{"falla de la base", func(w *changeWorld) { w.changeErr = boom }, boom, "find,confirm,revoke-others,change"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

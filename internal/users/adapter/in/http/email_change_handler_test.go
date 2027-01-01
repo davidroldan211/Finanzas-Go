@@ -33,6 +33,7 @@ type changePorts struct {
 	startErr, confirmErr  error
 	changeErr             error
 	starts, sent, notices int
+	kept                  uuid.UUID
 	savedEmail            string
 }
 
@@ -67,16 +68,23 @@ func (p *changePorts) SendEmailChangedNotice(ctx context.Context, to string) err
 	return nil
 }
 
+func (p *changePorts) RevokeAll(ctx context.Context, userID uuid.UUID) error { return nil }
+func (p *changePorts) RevokeOthers(ctx context.Context, userID, keepSessionID uuid.UUID) error {
+	p.kept = keepSessionID
+	return nil
+}
+
 // post envía la petición como userID con role; userID vacío simula que el
 // guard no dejó identidad.
 func (p *changePorts) post(path, body, userID, role string) (int, string) {
-	svc := application.NewUserService(p, fakeHasher{}, noopStarter{}, p, p, p)
+	svc := application.NewUserService(p, fakeHasher{}, noopStarter{}, p, p, p, p)
 	r := gin.New()
 	SetupUserRoutes(r, NewUserHandler(svc), func(roles ...string) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			if userID != "" {
 				c.Set(httpx.CtxUserID, userID)
 				c.Set(httpx.CtxUserRole, role)
+				c.Set(httpx.CtxSessionID, testSessionID)
 			}
 		}
 	})
@@ -120,6 +128,9 @@ func TestConfirmEmailChange_Success_IgnoresEmailInBody(t *testing.T) {
 	}
 	if p.savedEmail != "nueva@ejemplo.co" || p.notices != 1 {
 		t.Fatalf("expected the email stored with the code and one notice, got %q, %d", p.savedEmail, p.notices)
+	}
+	if p.kept.String() != testSessionID {
+		t.Fatalf("expected the session of the request to be kept, got %v", p.kept)
 	}
 }
 

@@ -24,7 +24,8 @@ type Module struct {
 //   - starter es el servicio de verification, que inicia la verificación
 //     del correo de un usuario nuevo;
 //   - emailCodes es el adaptador de main sobre verification y notifier el
-//     envío de correo, ambos para el cambio de correo (SPEC 03).
+//     envío de correo, ambos para el cambio de correo (SPEC 03);
+//   - sessions es el servicio de auth, que cierra sesiones (SPEC 04).
 func NewModule(
 	db *gorm.DB,
 	hasher out.PasswordHasher,
@@ -32,9 +33,10 @@ func NewModule(
 	passwords out.PasswordVerifier,
 	emailCodes out.EmailChangeVerifier,
 	notifier out.EmailChangeNotifier,
+	sessions out.SessionRevoker,
 ) *Module {
 	repo := postgres.NewUserPostgresRepository(db)
-	svc := application.NewUserService(repo, hasher, starter, passwords, emailCodes, notifier)
+	svc := application.NewUserService(repo, hasher, starter, passwords, emailCodes, notifier, sessions)
 	handler := userhttp.NewUserHandler(svc)
 
 	return &Module{

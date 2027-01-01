@@ -21,8 +21,10 @@ type UserService interface {
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
 	// Update solo permite actualizar al propio usuario, o a cualquiera si
 	// actor es admin. Role e IsActive solo los puede cambiar un admin. El
-	// correo no se cambia aquí, sino con RequestEmailChange.
+	// correo no se cambia aquí, sino con RequestEmailChange. Desactivar a
+	// un usuario cierra todas sus sesiones (SPEC 04).
 	Update(ctx context.Context, actor Actor, cmd UpdateUserCommand) (*domain.User, error)
+	// Delete cierra todas las sesiones del usuario y lo elimina.
 	Delete(ctx context.Context, id uuid.UUID) error
 	// MarkEmailVerified marca como verificado el correo del usuario. No
 	// tiene ruta HTTP ni recibe Actor: solo lo llama el módulo verification
@@ -34,16 +36,18 @@ type UserService interface {
 	// usuario puede pedirlo, con su contraseña actual. Devuelve nil también
 	// si el correo ya está ocupado, sin enviar nada (SPEC 03, C4).
 	RequestEmailChange(ctx context.Context, actor Actor, cmd RequestEmailChangeCommand) error
-	// ConfirmEmailChange cambia el correo si el código es válido y avisa al
-	// correo anterior. Solo el propio usuario puede confirmarlo.
+	// ConfirmEmailChange cambia el correo si el código es válido, cierra las
+	// demás sesiones del usuario y avisa al correo anterior. Solo el propio usuario puede confirmarlo.
 	ConfirmEmailChange(ctx context.Context, actor Actor, cmd ConfirmEmailChangeCommand) error
 }
 
 // Actor es quien ejecuta la operación, tomado de un token ya verificado
-// por el adaptador de entrada.
+// por el adaptador de entrada. SessionID es la sesión con la que llegó la
+// petición: cambiar el correo la conserva y cierra las demás.
 type Actor struct {
-	ID   uuid.UUID
-	Role string
+	ID        uuid.UUID
+	Role      string
+	SessionID uuid.UUID
 }
 
 // IsAdmin indica si el actor tiene rol de administrador.

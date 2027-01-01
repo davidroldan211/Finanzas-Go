@@ -41,6 +41,11 @@ func (s *userService) RequestEmailChange(ctx context.Context, actor in.Actor, cm
 // nunca por uno que llegue en la petición (C9). Si otro usuario lo ocupó
 // entretanto, responde igual que con un código inválido (C6).
 //
+// Antes de cambiarlo cierra las demás sesiones del usuario y conserva la
+// actual (SPEC 04, C7). Si no puede, el correo no cambia: nunca queda un
+// correo nuevo con sesiones viejas abiertas. El código ya se gastó, así que
+// la persona tiene que pedir otro.
+//
 // El aviso al correo anterior sale después del cambio; si falla, el cambio
 // se mantiene (C10).
 func (s *userService) ConfirmEmailChange(ctx context.Context, actor in.Actor, cmd in.ConfirmEmailChangeCommand) error {
@@ -52,6 +57,9 @@ func (s *userService) ConfirmEmailChange(ctx context.Context, actor in.Actor, cm
 
 	newEmail, err := s.emailCodes.Confirm(ctx, user.ID, cmd.Code)
 	if err != nil {
+		return err
+	}
+	if err := s.sessions.RevokeOthers(ctx, user.ID, actor.SessionID); err != nil {
 		return err
 	}
 	if err := s.repo.ChangeEmail(ctx, user.ID, newEmail, s.now()); err != nil {

@@ -7,14 +7,12 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/joho/godotenv"
 )
 
 type Config struct {
 	Database     DatabaseConfig
-	JWT          JWTConfig
 	Server       ServerConfig
 	App          AppConfig
 	SMTP         SMTPConfig
@@ -28,11 +26,6 @@ type DatabaseConfig struct {
 	Password string `validate:"required"`
 	Name     string `validate:"required"`
 	SSLMode  string `validate:"required"`
-}
-
-type JWTConfig struct {
-	Secret  string        `validate:"required"`
-	Expires time.Duration `validate:"required"`
 }
 
 type ServerConfig struct {
@@ -107,12 +100,6 @@ func fromEnv() (*Config, error) {
 
 // readEnv lee las variables de entorno sin validar las obligatorias.
 func readEnv() *Config {
-	jwtExpiresIn, err := time.ParseDuration(getEnv("JWT_EXPIRES_IN", "24h"))
-
-	if err != nil {
-		jwtExpiresIn = 24 * time.Hour // 24h por defecto si no se puede parsear
-	}
-
 	Config := &Config{
 		Database: DatabaseConfig{
 			Host:     getEnv("DB_HOST", "localhost"),
@@ -121,10 +108,6 @@ func readEnv() *Config {
 			Password: getEnv("DB_PASSWORD", "password"),
 			Name:     getEnv("DB_NAME", "mydb"),
 			SSLMode:  getEnv("DB_SSLMODE", "disable"),
-		},
-		JWT: JWTConfig{
-			Secret:  getEnv("JWT_SECRET", "your-secret-key-change-in-production"),
-			Expires: jwtExpiresIn,
 		},
 		Server: ServerConfig{
 			Host:           getEnv("SERVER_HOST", "localhost"),

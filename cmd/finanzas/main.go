@@ -68,7 +68,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("Error generando el hash ficticio del login: %v", err)
 	}
-	tokens := security.NewHMACTokenProvider(config.JWT.Secret, config.JWT.Expires)
 
 	codes, err := security.NewHMACCodeGenerator(config.Verification.CodeKey)
 	if err != nil {
@@ -84,6 +83,8 @@ func main() {
 		RequireTLS: config.SMTP.RequireTLS,
 	}), email.DefaultAsyncTimeout)
 
+	authModule := auth.NewModule(db, hasher, dummyHash, security.NewSessionTokens())
+
 	// users y verification se necesitan mutuamente: el registro (users)
 	// inicia la verificación y la confirmación (verification) marca el
 	// correo en users (C12: solo users escribe su tabla). El ciclo se rompe
@@ -94,8 +95,7 @@ func main() {
 			return userModule.Service.MarkEmailVerified(ctx, userID)
 		}))
 	userModule = users.NewModule(db, hasher, verifyModule.Service,
-		hasher, emailChangeAdapter{verification: verifyModule.Service}, mailer)
-	authModule := auth.NewModule(db, hasher, dummyHash, tokens)
+		hasher, emailChangeAdapter{verification: verifyModule.Service}, mailer, authModule.Service)
 
 	authModule.RegisterRoutes(r)
 	userModule.RegisterRoutes(r, authModule.Guard())

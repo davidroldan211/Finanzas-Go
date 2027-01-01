@@ -3,7 +3,9 @@ package application
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
+	"time"
 
 	"finanzas-api/internal/auth/domain"
 	"finanzas-api/internal/auth/port/in"
@@ -28,47 +30,47 @@ func (s *stubPasswordVerifier) Matches(plain, hash string) bool {
 	return true
 }
 
-type stubTokenProviderApp struct {
-	issueFunc func(claims domain.Claims) (domain.Token, error)
-}
-
-func (s *stubTokenProviderApp) Issue(claims domain.Claims) (domain.Token, error) {
-	if s.issueFunc != nil {
-		return s.issueFunc(claims)
-	}
-	return domain.Token{Value: "token-for-" + claims.Subject}, nil
-}
-
-func (s *stubTokenProviderApp) Verify(raw string) (domain.Claims, error) {
-	return domain.Claims{}, nil
-}
-
 const testDummyHash = "dummy-hash"
 
 var activeCredentials = &domain.Credentials{
-	UserID: "user-1", Email: "a@b.com", PasswordHash: "hashed", Role: "admin", Active: true, EmailVerified: true,
+	UserID: ownerID, Email: "a@b.com", PasswordHash: "hashed", Role: "admin", Active: true, EmailVerified: true,
 }
 
-func TestLogin_Success_IssuesTokenWithUserAndRole(t *testing.T) {
-	var issuedClaims domain.Claims
+// loginService arma el servicio para probar Login; f registra qué sesiones
+// se tocaron.
+func loginService(finder *stubUserFinder, verifier *stubPasswordVerifier, f *fakeSessions) *authService {
+	svc := NewAuthService(finder, verifier, testDummyHash, f, fakeSessionTokens{}).(*authService)
+	svc.now = func() time.Time { return enteredAt }
+	return svc
+}
+
+// assertNoSession comprueba que un rechazo no abrió ni borró sesiones.
+func assertNoSession(t *testing.T, f *fakeSessions, token string) {
+	t.Helper()
+	if len(f.calls) != 0 || token != "" {
+		t.Fatalf("a rejected login must not touch sessions nor return a token, got %v, %q", f.calls, token)
+	}
+}
+
+func TestLogin_Success_OpensSessionAndStoresOnlyTheHash(t *testing.T) {
 	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
 		return activeCredentials, nil
 	}}
-	tokens := &stubTokenProviderApp{issueFunc: func(claims domain.Claims) (domain.Token, error) {
-		issuedClaims = claims
-		return domain.Token{Value: "ok"}, nil
-	}}
-	svc := NewAuthService(finder, &stubPasswordVerifier{}, testDummyHash, tokens)
+	f := &fakeSessions{}
 
-	token, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
+	got, err := loginService(finder, &stubPasswordVerifier{}, f).Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
 	if err != nil {
 		t.Fatalf("Login returned error: %v", err)
 	}
-	if token.Value != "ok" {
-		t.Fatalf("expected token value 'ok', got %q", token.Value)
+	if got != presented {
+		t.Fatalf("expected the generated token, got %q", got)
 	}
-	if issuedClaims.Subject != "user-1" || issuedClaims.Role != "admin" {
-		t.Fatalf("expected claims with the credentials' user and role, got %+v", issuedClaims)
+	want := []string{"delete-expired " + ownerID.String(), "create " + ownerID.String()}
+	if !reflect.DeepEqual(f.calls, want) {
+		t.Fatalf("expected %v, got %v", want, f.calls)
+	}
+	if *f.created != *domain.NewSession(ownerID, fakeSessionTokens{}.Hash(presented), enteredAt) {
+		t.Fatalf("expected a new session with the token hash, got %+v", f.created)
 	}
 }
 
@@ -76,53 +78,53 @@ func TestLogin_UnknownEmail_And_WrongPassword_ReturnSameError(t *testing.T) {
 	unknownEmail := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
 		return nil, domain.ErrUserNotFound
 	}}
-	svc1 := NewAuthService(unknownEmail, &stubPasswordVerifier{}, testDummyHash, &stubTokenProviderApp{})
-	_, err1 := svc1.Login(context.Background(), in.LoginCommand{Email: "ghost@b.com", Password: "whatever"})
+	sessions := &fakeSessions{}
+	svc1 := loginService(unknownEmail, &stubPasswordVerifier{}, sessions)
+	got1, err1 := svc1.Login(context.Background(), in.LoginCommand{Email: "ghost@b.com", Password: "whatever"})
 
 	wrongPassword := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
 		return activeCredentials, nil
 	}}
-	svc2 := NewAuthService(wrongPassword, &stubPasswordVerifier{matchesFunc: func(string, string) bool { return false }}, testDummyHash, &stubTokenProviderApp{})
-	_, err2 := svc2.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "wrong"})
+	svc2 := loginService(wrongPassword, &stubPasswordVerifier{matchesFunc: func(string, string) bool { return false }}, sessions)
+	got2, err2 := svc2.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "wrong"})
 
 	if !errors.Is(err1, domain.ErrInvalidCredentials) || !errors.Is(err2, domain.ErrInvalidCredentials) {
 		t.Fatalf("expected both to be ErrInvalidCredentials, got %v and %v", err1, err2)
 	}
+	assertNoSession(t, sessions, got1+got2)
 }
 
 func TestLogin_InactiveUser(t *testing.T) {
-	inactive := &domain.Credentials{UserID: "user-1", Email: "a@b.com", PasswordHash: "hashed", Role: "user", Active: false}
+	inactive := &domain.Credentials{UserID: ownerID, Email: "a@b.com", PasswordHash: "hashed", Role: "user", Active: false}
 	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
 		return inactive, nil
 	}}
-	svc := NewAuthService(finder, &stubPasswordVerifier{}, testDummyHash, &stubTokenProviderApp{})
+	sessions := &fakeSessions{}
+	svc := loginService(finder, &stubPasswordVerifier{}, sessions)
 
-	_, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
+	got, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
 	if !errors.Is(err, domain.ErrUserInactive) {
 		t.Fatalf("expected ErrUserInactive, got %v", err)
 	}
+	assertNoSession(t, sessions, got)
 }
 
-func TestLogin_TokenProviderError_Propagates(t *testing.T) {
-	boom := errors.New("token provider exploded")
+func TestLogin_SessionError_Propagates(t *testing.T) {
 	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
 		return activeCredentials, nil
 	}}
-	tokens := &stubTokenProviderApp{issueFunc: func(claims domain.Claims) (domain.Token, error) {
-		return domain.Token{}, boom
-	}}
-	svc := NewAuthService(finder, &stubPasswordVerifier{}, testDummyHash, tokens)
+	f := &fakeSessions{err: errors.New("db down")}
 
-	_, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
-	if !errors.Is(err, boom) {
-		t.Fatalf("expected token provider error to propagate, got %v", err)
+	got, err := loginService(finder, &stubPasswordVerifier{}, f).Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
+	if !errors.Is(err, f.err) || got != "" {
+		t.Fatalf("expected the error and no token, got %q, %v", got, err)
 	}
 }
 
 // --- SPEC 02: el login exige correo verificado ---
 
 func TestLogin_EmailNotVerified(t *testing.T) {
-	unverified := &domain.Credentials{UserID: "user-1", Email: "a@b.com", PasswordHash: "hashed", Role: "user", Active: true}
+	unverified := &domain.Credentials{UserID: ownerID, Email: "a@b.com", PasswordHash: "hashed", Role: "user", Active: true}
 	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
 		return unverified, nil
 	}}
@@ -137,30 +139,16 @@ func TestLogin_EmailNotVerified(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tokens := &stubTokenProviderApp{issueFunc: func(claims domain.Claims) (domain.Token, error) {
-				t.Fatal("no token must be issued for an unverified email")
-				return domain.Token{}, nil
-			}}
 			verifier := &stubPasswordVerifier{matchesFunc: func(plain, hash string) bool { return tc.password }}
-			svc := NewAuthService(finder, verifier, testDummyHash, tokens)
+			sessions := &fakeSessions{}
+			svc := loginService(finder, verifier, sessions)
 
-			_, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "x"})
+			got, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "x"})
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("expected %v, got %v", tc.want, err)
 			}
+			assertNoSession(t, sessions, got)
 		})
-	}
-}
-
-func TestLogin_VerifiedEmail_IssuesToken(t *testing.T) {
-	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
-		return activeCredentials, nil
-	}}
-	svc := NewAuthService(finder, &stubPasswordVerifier{}, testDummyHash, &stubTokenProviderApp{})
-
-	token, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "x"})
-	if err != nil || token.Value == "" {
-		t.Fatalf("expected a token for a verified email, got %q, %v", token.Value, err)
 	}
 }
 
@@ -177,19 +165,17 @@ func TestLogin_UnknownEmail_StillVerifiesPassword(t *testing.T) {
 		gotPlain, gotHash = plain, hash
 		return true
 	}}
-	tokens := &stubTokenProviderApp{issueFunc: func(claims domain.Claims) (domain.Token, error) {
-		t.Fatal("no token must be issued for an unknown email")
-		return domain.Token{}, nil
-	}}
-	svc := NewAuthService(finder, verifier, testDummyHash, tokens)
+	sessions := &fakeSessions{}
+	svc := loginService(finder, verifier, sessions)
 
-	_, err := svc.Login(context.Background(), in.LoginCommand{Email: "ghost@b.com", Password: "whatever"})
+	got, err := svc.Login(context.Background(), in.LoginCommand{Email: "ghost@b.com", Password: "whatever"})
 	if !errors.Is(err, domain.ErrInvalidCredentials) {
 		t.Fatalf("expected ErrInvalidCredentials, got %v", err)
 	}
 	if calls != 1 || gotPlain != "whatever" || gotHash != testDummyHash {
 		t.Fatalf("expected one Matches call against the dummy hash, got %d calls with (%q, %q)", calls, gotPlain, gotHash)
 	}
+	assertNoSession(t, sessions, got)
 }
 
 func TestLogin_UserFinderError_Propagates(t *testing.T) {
@@ -197,10 +183,12 @@ func TestLogin_UserFinderError_Propagates(t *testing.T) {
 	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
 		return nil, boom
 	}}
-	svc := NewAuthService(finder, &stubPasswordVerifier{}, testDummyHash, &stubTokenProviderApp{})
+	sessions := &fakeSessions{}
+	svc := loginService(finder, &stubPasswordVerifier{}, sessions)
 
-	_, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
+	got, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
 	if !errors.Is(err, boom) || errors.Is(err, domain.ErrInvalidCredentials) {
 		t.Fatalf("expected the finder error to propagate, got %v", err)
 	}
+	assertNoSession(t, sessions, got)
 }
