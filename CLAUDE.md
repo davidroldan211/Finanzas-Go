@@ -23,7 +23,7 @@ make migrate-create name=<algo>  # crea db/migrations/000NN_<algo>.sql
 
 Test individual: `go test ./internal/users/application/... -run TestName -v`
 
-Requiere Docker (`docker compose up -d`) para Postgres, y archivo `.env` (ver `.env.template`) — `config.LoadConfig()` llama `godotenv.Load()` y hace `log.Fatal` si falta `.env`.
+Requiere Docker (`docker compose up -d`) para Postgres y Mailpit (SMTP local en `127.0.0.1:1025`, correos visibles en http://localhost:8025), y archivo `.env` (ver `.env.template`) — `config.LoadConfig()` llama `godotenv.Load()` y hace `log.Fatal` si falta `.env`. Además el servidor no arranca sin `VERIFICATION_CODE_KEY` (≥ 32 bytes, sin default: `openssl rand -hex 32`) ni sin `SMTP_HOST`, `SMTP_PORT` y `SMTP_FROM`.
 
 ### Migraciones
 
@@ -59,7 +59,9 @@ Módulos existentes: `auth`, `users`, `verification`. Regla verificada por `make
 
 `cmd/finanzas/main.go` es el composition root general: carga config, abre la DB, construye los adaptadores de seguridad compartidos (`security.NewBcryptHasher`, `security.NewHMACTokenProvider`), construye cada `<modulo>.NewModule(db, ...)` y registra sus rutas. Para agregar un módulo nuevo, seguir este mismo patrón y registrarlo en `main.go`.
 
-**Cómo `auth` lee usuarios sin acoplarse a `users`:** `auth` NO reutiliza el repositorio de `users`. Tiene su propio adaptador de salida read-only (`internal/auth/adapter/out/postgres/user_credentials_repository.go`) con una proyección de 5 columnas sobre la misma tabla `users` — la fuente de verdad del esquema sigue siendo `db/migrations/users.sql`. Es el patrón a replicar si otro módulo necesita leer datos de un módulo distinto: un adaptador de salida propio, nunca importar el paquete de infraestructura ajeno.
+**Cómo `auth` lee usuarios sin acoplarse a `users`:** `auth` NO reutiliza el repositorio de `users`. Tiene su propio adaptador de salida read-only (`internal/auth/adapter/out/postgres/user_credentials_repository.go`) con una proyección de 6 columnas sobre la misma tabla `users` — la fuente de verdad del esquema sigue siendo `db/migrations/users.sql`. Es el patrón a replicar si otro módulo necesita leer datos de un módulo distinto: un adaptador de salida propio, nunca importar el paquete de infraestructura ajeno. `verification` lo replica en `internal/verification/adapter/out/postgres/user_lookup.go`.
+
+**Cuando un módulo necesita *escribir* en otro:** nunca directo a la tabla ajena. El módulo dueño expone la operación en su `port/in` (sin ruta HTTP si es interna) y el otro la consume con un `port/out` propio que `main` conecta. Ejemplo (SPEC 02): `verification` marca el correo verificado vía `out.EmailConfirmer`, que satisface `users.Service.MarkEmailVerified`; y `users` inicia la verificación al registrar vía `out.EmailVerificationStarter`, que satisface `verification.Service`. Como se necesitan mutuamente, `cmd/finanzas/main.go` rompe el ciclo construyendo `verification` con un `emailConfirmerFunc` que delega en `userModule`, asignado justo después.
 
 **El guard de auth** (`internal/auth/adapter/in/http/auth_guard.go`, tipo `Guard`) recibe un `port/out.TokenProvider` por constructor — no un secreto ni una función suelta. `Module.Guard()` lo expone como `httpx.AuthGuard` (`type AuthGuard func(roles ...string) gin.HandlerFunc`, definido en `internal/httpx/gin.go`), que es lo que otros módulos reciben para proteger sus rutas sin importar `auth` — solo importan `httpx`.
 
@@ -69,6 +71,8 @@ Módulos existentes: `auth`, `users`, `verification`. Regla verificada por `make
 - `internal/shared/db/postgres.go` — setup de conexión GORM Postgres (`NewPostgresDB`), usado solo por `main.go`.
 - `internal/shared/security/bcrypt_hasher.go` — `BcryptHasher` implementa a la vez `users/port/out.PasswordHasher` (`Hash`) y `auth/port/out.PasswordVerifier` (`Matches`); se construye una sola vez en `main.go` y se inyecta en ambos módulos.
 - `internal/shared/security/hmac_token_provider.go` — `HMACTokenProvider` implementa `auth/port/out.TokenProvider` (`Issue`/`Verify`) con HMAC-SHA256 hecho a mano (no es una librería JWT); guarda el secreto y el TTL, valida el header `alg`. Mantiene el tag JSON `user_id` en el payload por compatibilidad con tokens emitidos antes de la migración a hexagonal.
+- `internal/shared/security/hmac_code_generator.go` — `HMACCodeGenerator` implementa `verification/port/out.CodeGenerator`: códigos de 6 dígitos con `crypto/rand`, persistidos como `hex(HMAC-SHA256(VERIFICATION_CODE_KEY, userID ":" code))`, comparados con `hmac.Equal`. El código en claro nunca se guarda ni se loguea.
+- `internal/shared/email/` — `SMTPSender` (`net/smtp`, STARTTLS obligatorio salvo `APP_ENV=development`, donde solo acepta texto plano hacia loopback; rechaza CR/LF en cabeceras) y `AsyncSender`, que lo envuelve para que la respuesta HTTP no espere al SMTP y loguea fallas sin destinatario ni código. Lo reutilizará la recuperación de contraseña.
 - `internal/httpx/apperr.go` + `internal/httpx/gin.go` — `AppError` (status/code/message/fields) con factories (`httpx.BadRequest`, `httpx.NotFound`, `httpx.Conflict`, `httpx.Validation`, etc.) y su adaptador Gin: `httpx.Abort(c, err)` escribe el envelope `{"error":{"code","message","fields"}}` y nunca filtra el mensaje interno de un error 5xx (solo lo loguea server-side); `httpx.BindJSON(c, &dst)` hace bind + valida, respondiendo 422 con `fields` poblados o 400 si el body no es JSON.
 
 ### Ruteo

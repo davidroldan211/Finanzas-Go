@@ -3,7 +3,9 @@ package application
 import (
 	"context"
 	"errors"
+	"log"
 	"strings"
+	"time"
 
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
@@ -13,14 +15,16 @@ import (
 )
 
 type userService struct {
-	repo   out.UserRepository
-	hasher out.PasswordHasher
+	repo    out.UserRepository
+	hasher  out.PasswordHasher
+	starter out.EmailVerificationStarter
+	now     func() time.Time
 }
 
 // NewUserService construye el puerto de entrada in.UserService. Depende
 // solo de puertos de salida: ni gin ni gorm ni bcrypt aparecen aquí.
-func NewUserService(repo out.UserRepository, hasher out.PasswordHasher) in.UserService {
-	return &userService{repo: repo, hasher: hasher}
+func NewUserService(repo out.UserRepository, hasher out.PasswordHasher, starter out.EmailVerificationStarter) in.UserService {
+	return &userService{repo: repo, hasher: hasher, starter: starter, now: time.Now}
 }
 
 // Create es el registro público. El rol siempre es user; un admin solo se
@@ -36,8 +40,10 @@ func NewUserService(repo out.UserRepository, hasher out.PasswordHasher) in.UserS
 // en nil. Ninguno de los dos caminos se registra en logs: el correo es
 // Confidencial y su presencia en un log delataría que existe.
 //
-// TODO: exigir correo verificado antes de activar la cuenta cuando se
-// implemente internal/verification.
+// Solo un usuario recién guardado inicia la verificación de su correo
+// (SPEC 02, C7). Si iniciarla falla, el registro igual devuelve nil: la
+// persona puede pedir otro código con "reenviar", y la respuesta sigue
+// siendo idéntica a la de un correo existente.
 func (s *userService) Create(ctx context.Context, cmd in.CreateUserCommand) error {
 	user, err := validateRegistration(cmd)
 	if err != nil {
@@ -63,6 +69,13 @@ func (s *userService) Create(ctx context.Context, cmd in.CreateUserCommand) erro
 			return nil
 		}
 		return err
+	}
+
+	if err := s.starter.Start(ctx, user.ID, user.Email); err != nil {
+		// Solo el ID: el correo es Confidencial (C7). Se quita también del
+		// texto del error por si una capa inferior lo repite.
+		msg := strings.ReplaceAll(err.Error(), user.Email, "[correo]")
+		log.Printf("users: no se pudo iniciar la verificación del correo del usuario %s: %s", user.ID, msg)
 	}
 	return nil
 }
@@ -161,6 +174,23 @@ func (s *userService) Delete(ctx context.Context, id uuid.UUID) error {
 		return err
 	}
 	return s.repo.Delete(ctx, id)
+}
+
+// MarkEmailVerified marca el correo del usuario como verificado. Si ya lo
+// estaba, no escribe nada.
+func (s *userService) MarkEmailVerified(ctx context.Context, userID uuid.UUID) error {
+	if userID == uuid.Nil {
+		return domain.ErrInvalidUserID
+	}
+	user, err := s.repo.FindByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if user.IsEmailVerified() {
+		return nil
+	}
+	user.MarkEmailVerified(s.now())
+	return s.repo.Update(ctx, user)
 }
 
 func (s *userService) List(ctx context.Context, q in.ListUsersQuery) ([]*domain.User, error) {

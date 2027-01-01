@@ -2,6 +2,7 @@ package out
 
 import (
 	"context"
+	"time"
 
 	"finanzas-api/internal/verification/domain"
 
@@ -9,12 +10,19 @@ import (
 )
 
 // VerificationRepository es el puerto de salida para persistir códigos de
-// verificación de email. Aún sin implementación de negocio (ver
-// application/verification_service.go): existe para que el adaptador de
-// salida tenga la forma correcta cuando se implemente la funcionalidad.
+// verificación. Hay a lo sumo un código por (user_id, purpose): el índice
+// único de la migración 00005 lo garantiza.
 type VerificationRepository interface {
-	Create(ctx context.Context, v *domain.Verification) error
-	GetByEmail(ctx context.Context, email string) (*domain.Verification, error)
-	Update(ctx context.Context, v *domain.Verification) error
-	Delete(ctx context.Context, id uuid.UUID) error
+	// FindByUser devuelve el código del usuario para ese propósito, o
+	// domain.ErrVerificationNotFound si no tiene.
+	FindByUser(ctx context.Context, userID uuid.UUID, purpose string) (*domain.Verification, error)
+	// Upsert crea el código o reemplaza el existente para el mismo
+	// (user_id, purpose). Al volver, v.ID es el ID real de la fila.
+	Upsert(ctx context.Context, v *domain.Verification) error
+	// IncrementAttempts cuenta un intento de forma atómica, solo si al
+	// código le quedan intentos, y devuelve el total. Sin intentos
+	// disponibles devuelve domain.ErrAttemptsExhausted.
+	IncrementAttempts(ctx context.Context, id uuid.UUID) (int, error)
+	// MarkUsed marca el código como usado en at.
+	MarkUsed(ctx context.Context, id uuid.UUID, at time.Time) error
 }

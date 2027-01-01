@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"finanzas-api/config"
 	"finanzas-api/internal/auth"
 	DataBase "finanzas-api/internal/shared/db"
+	"finanzas-api/internal/shared/email"
 	"finanzas-api/internal/shared/security"
 	"finanzas-api/internal/users"
 	"finanzas-api/internal/verification"
@@ -12,6 +14,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
@@ -23,7 +26,7 @@ func main() {
 
 	config, err := config.LoadConfig()
 	if err != nil {
-		panic(fmt.Sprintf("Error loading configuration: %v", err))
+		log.Fatalf("Error cargando la configuración: %v", err)
 	}
 
 	// El modo de Gin se fija ANTES de gin.Default(): si se fija después, el
@@ -62,9 +65,31 @@ func main() {
 	hasher := security.NewBcryptHasher(bcrypt.DefaultCost)
 	tokens := security.NewHMACTokenProvider(config.JWT.Secret, config.JWT.Expires)
 
-	userModule := users.NewModule(db, hasher)
+	codes, err := security.NewHMACCodeGenerator(config.Verification.CodeKey)
+	if err != nil {
+		log.Fatalf("Error configurando los códigos de verificación: %v", err)
+	}
+	// El envío va en segundo plano: la respuesta HTTP no espera al SMTP (A5).
+	mailer := email.NewAsyncSender(email.NewSMTPSender(email.SMTPConfig{
+		Host:       config.SMTP.Host,
+		Port:       config.SMTP.Port,
+		Username:   config.SMTP.Username,
+		Password:   config.SMTP.Password,
+		From:       config.SMTP.From,
+		RequireTLS: config.SMTP.RequireTLS,
+	}), email.DefaultAsyncTimeout)
+
+	// users y verification se necesitan mutuamente: el registro (users)
+	// inicia la verificación y la confirmación (verification) marca el
+	// correo en users (C12: solo users escribe su tabla). El ciclo se rompe
+	// con un EmailConfirmer que delega en userModule, asignado justo después.
+	var userModule *users.Module
+	verifyModule := verification.NewVerificationModule(db, codes, mailer,
+		emailConfirmerFunc(func(ctx context.Context, userID uuid.UUID) error {
+			return userModule.Service.MarkEmailVerified(ctx, userID)
+		}))
+	userModule = users.NewModule(db, hasher, verifyModule.Service)
 	authModule := auth.NewModule(db, hasher, tokens)
-	verifyModule := verification.NewVerificationModule(db)
 
 	authModule.RegisterRoutes(r)
 	userModule.RegisterRoutes(r, authModule.Guard())
@@ -75,4 +100,12 @@ func main() {
 		log.Fatalf("Error iniciando el servidor: %v", err)
 	}
 
+}
+
+// emailConfirmerFunc adapta una función al puerto
+// verification/port/out.EmailConfirmer.
+type emailConfirmerFunc func(ctx context.Context, userID uuid.UUID) error
+
+func (f emailConfirmerFunc) MarkEmailVerified(ctx context.Context, userID uuid.UUID) error {
+	return f(ctx, userID)
 }

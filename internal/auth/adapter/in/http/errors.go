@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	nethttp "net/http"
 
 	"finanzas-api/internal/auth/domain"
 	"finanzas-api/internal/httpx"
@@ -16,6 +17,8 @@ func toAppError(err error) *httpx.AppError {
 		return httpx.Unauthorized("Credenciales inválidas.").WithErr(err)
 	case errors.Is(err, domain.ErrUserInactive):
 		return httpx.Unauthorized("El usuario está inactivo.").WithErr(err)
+	case errors.Is(err, domain.ErrEmailNotVerified):
+		return httpx.New(nethttp.StatusForbidden, "email_not_verified", "Confirma tu correo para entrar.").WithErr(err)
 	default:
 		return httpx.Wrap(err)
 	}
