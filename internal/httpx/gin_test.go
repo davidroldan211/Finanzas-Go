@@ -2,8 +2,10 @@ package httpx
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -92,6 +94,38 @@ func TestBindJSON_ValidationError_PopulatesFields(t *testing.T) {
 	}
 	if !strings.Contains(body, `"email"`) {
 		t.Fatalf("expected fields to mention email, got %s", body)
+	}
+}
+
+// Los campos se nombran como en el JSON que mandó el cliente, también si
+// llevan guion bajo.
+func TestBindJSON_ValidationError_UsesJSONNames(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(`{}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	var dst struct {
+		Email       string `json:"email" binding:"required"`
+		NewPassword string `json:"new_password,omitempty" binding:"required"`
+		NoTag       string `binding:"required"`
+	}
+	if BindJSON(c, &dst) {
+		t.Fatal("expected BindJSON to return false on validation error")
+	}
+
+	var got struct {
+		Error struct {
+			Fields map[string]string `json:"fields"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("invalid JSON body: %v", err)
+	}
+	const msg = "no cumple la regla 'required'"
+	want := map[string]string{"email": msg, "new_password": msg, "NoTag": msg}
+	if w.Code != http.StatusUnprocessableEntity || !maps.Equal(got.Error.Fields, want) {
+		t.Fatalf("expected 422 with %v, got %d with %v", want, w.Code, got.Error.Fields)
 	}
 }
 

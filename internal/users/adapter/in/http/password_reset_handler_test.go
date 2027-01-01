@@ -217,18 +217,16 @@ func TestResetPassword_Success(t *testing.T) {
 }
 
 func TestPasswordReset_InvalidData_Returns422(t *testing.T) {
-	// httpx.BindJSON nombra los campos ausentes sin guion bajo, así que el
-	// de la contraseña solo se cuenta.
 	cases := []struct {
 		name, path, body string
 		count            int
 		fields           []string
 	}{
 		{"sin correo al pedir", resetPath, `{}`, 1, []string{"email"}},
-		{"sin ningún campo", resetConfirmPath, `{}`, 3, []string{"email", "code"}},
+		{"sin ningún campo", resetConfirmPath, `{}`, 3, []string{"email", "code", "new_password"}},
 		{"sin correo", resetConfirmPath, `{"code":"123456","new_password":"` + resetNewPlain + `"}`, 1, []string{"email"}},
 		{"sin código", resetConfirmPath, `{"email":"olvido@ejemplo.co","new_password":"` + resetNewPlain + `"}`, 1, []string{"code"}},
-		{"sin contraseña", resetConfirmPath, `{"email":"olvido@ejemplo.co","code":"123456"}`, 1, nil},
+		{"sin contraseña", resetConfirmPath, `{"email":"olvido@ejemplo.co","code":"123456"}`, 1, []string{"new_password"}},
 		{"correo inválido al pedir", resetPath, resetRequestBody("no-es-un-correo"), 1, []string{"email"}},
 		{"correo inválido", resetConfirmPath, resetConfirmBody("no-es-un-correo", resetNewPlain), 1, []string{"email"}},
 	}

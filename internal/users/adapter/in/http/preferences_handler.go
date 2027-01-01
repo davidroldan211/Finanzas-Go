@@ -12,8 +12,7 @@ import (
 
 // UpdatePreferencesRequest es el cuerpo para cambiar las preferencias
 // (SPEC 07). main_currency no lleva binding:"required": la ausencia la valida
-// el dominio, para que el 422 use el nombre main_currency (BindJSON la
-// nombraría "maincurrency") y el mismo mensaje que una moneda vacía.
+// el dominio, para que el 422 use el mismo mensaje que una moneda vacía.
 type UpdatePreferencesRequest struct {
 	MainCurrency string `json:"main_currency"`
 }

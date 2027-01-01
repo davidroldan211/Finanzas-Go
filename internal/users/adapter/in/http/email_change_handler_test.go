@@ -184,9 +184,8 @@ func TestEmailChange_ErrorResponses(t *testing.T) {
 		{"admin confirma por otro", &changePorts{}, changePath + "/confirm", confirmBody, other, "admin", 404, `"not_found"`},
 		{"usuario inactivo", &changePorts{inactive: true}, changePath, changeBody, self, "user", 404, `"not_found"`},
 		{"contraseña incorrecta", &changePorts{}, changePath, `{"new_email":"nueva@ejemplo.co","current_password":"otra"}`, self, "user", 403, `"invalid_password"`},
-		// httpx.BindJSON nombra los campos ausentes sin guion bajo.
-		{"falta la contraseña", &changePorts{}, changePath, `{"new_email":"nueva@ejemplo.co"}`, self, "user", 422, `"currentpassword"`},
-		{"falta el correo", &changePorts{}, changePath, `{"current_password":"rio-cometa-azul"}`, self, "user", 422, `"newemail"`},
+		{"falta la contraseña", &changePorts{}, changePath, `{"new_email":"nueva@ejemplo.co"}`, self, "user", 422, `"current_password"`},
+		{"falta el correo", &changePorts{}, changePath, `{"current_password":"rio-cometa-azul"}`, self, "user", 422, `"new_email"`},
 		{"falta el código", &changePorts{}, changePath + "/confirm", `{}`, self, "user", 422, `"code"`},
 		{"correo inválido", &changePorts{}, changePath, `{"new_email":"nueva","current_password":"rio-cometa-azul"}`, self, "user", 422, `"new_email"`},
 		{"correo igual al actual", &changePorts{}, changePath, `{"new_email":"A@B.com","current_password":"rio-cometa-azul"}`, self, "user", 422, "ese ya es tu correo"},
