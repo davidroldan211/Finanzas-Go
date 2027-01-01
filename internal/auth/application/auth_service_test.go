@@ -39,7 +39,7 @@ var activeCredentials = &domain.Credentials{
 // loginService arma el servicio para probar Login; f registra qué sesiones
 // se tocaron.
 func loginService(finder *stubUserFinder, verifier *stubPasswordVerifier, f *fakeSessions) *authService {
-	svc := NewAuthService(finder, verifier, testDummyHash, f, fakeSessionTokens{}).(*authService)
+	svc := NewAuthService(finder, verifier, testDummyHash, f, fakeSessionTokens{}, &fakeLimiter{}).(*authService)
 	svc.now = func() time.Time { return enteredAt }
 	return svc
 }

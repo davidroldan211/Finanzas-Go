@@ -16,12 +16,15 @@ type VerificationService interface {
 	Start(ctx context.Context, userID uuid.UUID, email string) error
 	// Resend envía un código nuevo y anula el anterior. Devuelve nil, sin
 	// enviar nada, para un correo desconocido, ya verificado o en cooldown:
-	// el llamador no puede distinguir esos casos (A5).
-	Resend(ctx context.Context, email string) error
+	// el llamador no puede distinguir esos casos (A5). Con demasiados
+	// pedidos devuelve *attempts.LimitError, también para un correo
+	// desconocido (SPEC 05).
+	Resend(ctx context.Context, cmd ResendCommand) error
 	// Confirm valida el código y marca el correo como verificado. Ante
 	// cualquier falla de negocio devuelve domain.ErrInvalidCode, sin decir
-	// cuál fue.
-	Confirm(ctx context.Context, email, code string) error
+	// cuál fue. Con demasiados códigos incorrectos devuelve
+	// *attempts.LimitError (SPEC 05).
+	Confirm(ctx context.Context, cmd ConfirmCommand) error
 
 	// StartEmailChange guarda un código para el correo pendiente newEmail y
 	// lo envía solo si deliver es true. Con deliver en false el código se
@@ -34,4 +37,19 @@ type VerificationService interface {
 	// cualquier falla de negocio devuelve domain.ErrInvalidCode. Lo llama
 	// users, que es quien escribe el correo; no tiene ruta HTTP.
 	ConfirmEmailChange(ctx context.Context, userID uuid.UUID, code string) (string, error)
+}
+
+// ResendCommand pide un código nuevo. ClientIP solo se usa para contar
+// intentos (SPEC 05).
+type ResendCommand struct {
+	Email    string
+	ClientIP string
+}
+
+// ConfirmCommand confirma un correo con su código. ClientIP solo se usa
+// para contar intentos (SPEC 05).
+type ConfirmCommand struct {
+	Email    string
+	Code     string
+	ClientIP string
 }

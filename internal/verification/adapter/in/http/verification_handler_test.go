@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"finanzas-api/internal/shared/attempts"
 	"finanzas-api/internal/verification/application"
 	"finanzas-api/internal/verification/domain"
 
@@ -23,6 +25,8 @@ type state struct {
 	target       *domain.Target
 	verification *domain.Verification
 	sends        int
+	takeErr      error
+	subjects     []string
 }
 
 type repo struct{ s *state }
@@ -71,6 +75,16 @@ type confirmer struct{}
 
 func (confirmer) MarkEmailVerified(ctx context.Context, userID uuid.UUID) error { return nil }
 
+type limiter struct{ s *state }
+
+func (l limiter) Take(ctx context.Context, keys ...attempts.Key) error {
+	for _, k := range keys {
+		l.s.subjects = append(l.s.subjects, k.Subject)
+	}
+	return l.s.takeErr
+}
+func (l limiter) GiveBack(ctx context.Context, keys ...attempts.Key) error { return nil }
+
 const email = "ana@ejemplo.co"
 
 var uid = uuid.MustParse("33333333-3333-3333-3333-333333333333")
@@ -84,7 +98,7 @@ func newState() *state {
 }
 
 func newHandler(s *state) *VerificationHandler {
-	svc := application.NewVerificationService(repo{s}, lookup{s}, codes{}, sender{s}, confirmer{})
+	svc := application.NewVerificationService(repo{s}, lookup{s}, codes{}, sender{s}, confirmer{}, limiter{s})
 	return NewVerificationHandler(svc)
 }
 
@@ -206,5 +220,33 @@ func TestToAppError_InternalErrorIsGeneric500(t *testing.T) {
 	app := toAppError(errors.New("pq: connection refused 10.0.0.9"))
 	if app.Status != 500 || strings.Contains(app.Message, "10.0.0.9") {
 		t.Fatalf("expected a generic 500, got %d %q", app.Status, app.Message)
+	}
+}
+
+// --- SPEC 05 ---
+
+// El tope responde lo mismo para un correo registrado y uno desconocido, y
+// cuenta con la IP de la conexión (httptest usa 192.0.2.1).
+func TestRateLimited_SameResponseForKnownAndUnknownEmail(t *testing.T) {
+	for name, pick := range map[string]func(h *VerificationHandler) gin.HandlerFunc{
+		"confirm": func(h *VerificationHandler) gin.HandlerFunc { return h.Confirm },
+		"resend":  func(h *VerificationHandler) gin.HandlerFunc { return h.Resend },
+	} {
+		var bodies []string
+		for _, to := range []string{email, "otro@ejemplo.co"} {
+			s := newState()
+			s.takeErr = &attempts.LimitError{RetryAfter: 12 * time.Minute}
+			code, body := do(pick(newHandler(s)), `{"email":"`+to+`","code":"123456"}`)
+			if code != 429 || !strings.Contains(body, `"code":"rate_limited"`) {
+				t.Fatalf("%s: expected 429 rate_limited, got %d: %s", name, code, body)
+			}
+			if s.sends != 0 || !slices.Contains(s.subjects, "192.0.2.1") {
+				t.Fatalf("%s: expected nothing sent and the client IP counted, got %+v", name, s)
+			}
+			bodies = append(bodies, body)
+		}
+		if bodies[0] != bodies[1] {
+			t.Fatalf("%s: bodies differ: %v", name, bodies)
+		}
 	}
 }

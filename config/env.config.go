@@ -17,6 +17,7 @@ type Config struct {
 	App          AppConfig
 	SMTP         SMTPConfig
 	Verification VerificationConfig
+	RateLimit    RateLimitConfig
 }
 
 type DatabaseConfig struct {
@@ -29,8 +30,10 @@ type DatabaseConfig struct {
 }
 
 type ServerConfig struct {
-	Host           string `validate:"required"`
-	Port           int    `validate:"required"`
+	Host string `validate:"required"`
+	Port int    `validate:"required"`
+	// TrustedProxies son los proxies de los que se acepta X-Forwarded-For.
+	// Vacía: la IP del cliente es la de la conexión.
 	TrustedProxies []string
 }
 
@@ -56,14 +59,33 @@ type VerificationConfig struct {
 	CodeKey string
 }
 
+// RateLimitConfig guarda la clave con la que se ocultan los correos y las
+// IPs en los contadores de intentos (SPEC 05). Es un secreto de la
+// plataforma: no tiene valor por defecto.
+type RateLimitConfig struct {
+	Key string
+}
+
+// MinRateLimitKeyBytes es el largo mínimo de RATE_LIMIT_KEY.
+const MinRateLimitKeyBytes = 32
+
+// noTrustedProxies es el valor de TRUSTED_PROXIES que declara que la API
+// recibe el tráfico directo, sin proxy.
+const noTrustedProxies = "none"
+
 // MinVerificationCodeKeyBytes es el largo mínimo de VERIFICATION_CODE_KEY.
 const MinVerificationCodeKeyBytes = 32
 
-// Errores de configuración obligatoria (SPEC 02). El servidor no arranca
+// Errores de configuración obligatoria (SPEC 02 y SPEC 05). El servidor no arranca
 // con cualquiera de ellos.
 var (
 	ErrMissingCodeKey = errors.New("config: falta VERIFICATION_CODE_KEY")
 	ErrShortCodeKey   = fmt.Errorf("config: VERIFICATION_CODE_KEY debe tener al menos %d bytes", MinVerificationCodeKeyBytes)
+	ErrMissingRateKey = errors.New("config: falta RATE_LIMIT_KEY")
+	ErrShortRateKey   = fmt.Errorf("config: RATE_LIMIT_KEY debe tener al menos %d bytes", MinRateLimitKeyBytes)
+	// Sin los proxies, todos los usuarios compartirían la IP del proxy y
+	// llegarían juntos a los topes por IP.
+	ErrMissingProxies = errors.New("config: falta TRUSTED_PROXIES en producción (usa none si no hay proxy)")
 	ErrMissingSMTP    = errors.New("config: faltan SMTP_HOST, SMTP_PORT o SMTP_FROM")
 )
 
@@ -75,8 +97,8 @@ func LoadConfig() (*Config, error) {
 }
 
 // LoadDatabaseConfig carga solo la conexión a la base. Es lo que usa
-// cmd/migrate: migrar no necesita el SMTP ni VERIFICATION_CODE_KEY, así que
-// no los exige.
+// cmd/migrate: migrar no necesita el SMTP ni las claves del servidor, así
+// que no los exige.
 func LoadDatabaseConfig() DatabaseConfig {
 	loadDotEnv()
 	return readEnv().Database
@@ -94,6 +116,9 @@ func fromEnv() (*Config, error) {
 	cfg := readEnv()
 	if err := cfg.validateRequired(); err != nil {
 		return nil, err
+	}
+	if p := cfg.Server.TrustedProxies; len(p) == 1 && strings.EqualFold(p[0], noTrustedProxies) {
+		cfg.Server.TrustedProxies = nil
 	}
 	return cfg, nil
 }
@@ -127,6 +152,9 @@ func readEnv() *Config {
 		Verification: VerificationConfig{
 			CodeKey: os.Getenv("VERIFICATION_CODE_KEY"),
 		},
+		RateLimit: RateLimitConfig{
+			Key: os.Getenv("RATE_LIMIT_KEY"),
+		},
 	}
 	Config.SMTP.RequireTLS = !Config.IsDevelopment()
 	return Config
@@ -139,6 +167,12 @@ func (c *Config) validateRequired() error {
 		return ErrMissingCodeKey
 	case len(c.Verification.CodeKey) < MinVerificationCodeKeyBytes:
 		return ErrShortCodeKey
+	case c.RateLimit.Key == "":
+		return ErrMissingRateKey
+	case len(c.RateLimit.Key) < MinRateLimitKeyBytes:
+		return ErrShortRateKey
+	case c.IsProduction() && len(c.Server.TrustedProxies) == 0:
+		return ErrMissingProxies
 	case c.SMTP.Host == "" || c.SMTP.Port == 0 || c.SMTP.From == "":
 		return ErrMissingSMTP
 	}

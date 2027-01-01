@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"finanzas-api/internal/shared/attempts"
 	"finanzas-api/internal/verification/domain"
 	"finanzas-api/internal/verification/port/in"
 	"finanzas-api/internal/verification/port/out"
@@ -20,6 +21,7 @@ type verificationService struct {
 	codes     out.CodeGenerator
 	sender    out.EmailSender
 	confirmer out.EmailConfirmer
+	limiter   out.AttemptLimiter
 	now       func() time.Time
 }
 
@@ -32,10 +34,12 @@ func NewVerificationService(
 	codes out.CodeGenerator,
 	sender out.EmailSender,
 	confirmer out.EmailConfirmer,
+	limiter out.AttemptLimiter,
 ) in.VerificationService {
 	return &verificationService{
 		repo: repo, users: users, codes: codes, sender: sender, confirmer: confirmer,
-		now: time.Now,
+		limiter: limiter,
+		now:     time.Now,
 	}
 }
 
@@ -63,10 +67,19 @@ func (s *verificationService) Start(ctx context.Context, userID uuid.UUID, email
 
 // Resend reemplaza el código y lo envía. Correo desconocido, ya verificado
 // o en cooldown terminan en nil sin enviar nada (C6).
-func (s *verificationService) Resend(ctx context.Context, email string) error {
-	email = normalizeEmail(email)
+//
+// Todo pedido se cuenta antes de buscar al usuario (SPEC 05): el tope llega
+// igual para un correo que no existe.
+func (s *verificationService) Resend(ctx context.Context, cmd in.ResendCommand) error {
+	email := normalizeEmail(cmd.Email)
 	if email == "" {
 		return domain.ErrEmailRequired
+	}
+	err := s.limiter.Take(ctx,
+		attempts.CodeRequestAccount.For(attempts.EmailSubject(email)),
+		attempts.CodeRequestIP.For(attempts.IPSubject(cmd.ClientIP)))
+	if err != nil {
+		return err
 	}
 
 	target, err := s.users.FindByEmail(ctx, email)
@@ -99,10 +112,19 @@ func (s *verificationService) Resend(ctx context.Context, email string) error {
 // Si marcar el código falla después de verificar el correo, no se devuelve
 // error: el usuario ya quedó verificado y otro Confirm con el mismo código
 // falla porque el correo ya está verificado.
-func (s *verificationService) Confirm(ctx context.Context, email, code string) error {
-	email = normalizeEmail(email)
+//
+// Entre los pasos 1 y 2 hay un tope por correo y por IP (SPEC 05), que se
+// suma a los 5 intentos de cada código. Se cuenta antes de buscar al
+// usuario y se devuelve si el código era correcto.
+func (s *verificationService) Confirm(ctx context.Context, cmd in.ConfirmCommand) error {
+	email, code := normalizeEmail(cmd.Email), cmd.Code
 	if !isWellFormedCode(code) {
 		return domain.ErrInvalidCode
+	}
+	byAccount := attempts.CodeConfirmAccount.For(attempts.EmailSubject(email))
+	byIP := attempts.CodeConfirmIP.For(attempts.IPSubject(cmd.ClientIP))
+	if err := s.limiter.Take(ctx, byAccount, byIP); err != nil {
+		return err
 	}
 
 	target, err := s.users.FindByEmail(ctx, email)
@@ -120,6 +142,11 @@ func (s *verificationService) Confirm(ctx context.Context, email, code string) e
 	v, err := s.checkCode(ctx, target.UserID, domain.PurposeEmailVerification, code, now)
 	if err != nil {
 		return err
+	}
+
+	if err := s.limiter.GiveBack(ctx, byAccount, byIP); err != nil {
+		// Solo queda un intento contado de más.
+		log.Printf("verification: no se pudo devolver el intento de las reglas %s y %s", byAccount.Rule.Name, byIP.Rule.Name)
 	}
 
 	if err := s.confirmer.MarkEmailVerified(ctx, target.UserID); err != nil {

@@ -23,7 +23,7 @@ make migrate-create name=<algo>  # crea db/migrations/000NN_<algo>.sql
 
 Test individual: `go test ./internal/users/application/... -run TestName -v`
 
-Requiere Docker (`docker compose up -d`) para Postgres y Mailpit (SMTP local en `127.0.0.1:1025`, correos visibles en http://localhost:8025), y archivo `.env` (ver `.env.template`) — `config.LoadConfig()` llama `godotenv.Load()` y hace `log.Fatal` si falta `.env`. Además el servidor no arranca sin `VERIFICATION_CODE_KEY` (≥ 32 bytes, sin default: `openssl rand -hex 32`) ni sin `SMTP_HOST`, `SMTP_PORT` y `SMTP_FROM`.
+Requiere Docker (`docker compose up -d`) para Postgres y Mailpit (SMTP local en `127.0.0.1:1025`, correos visibles en http://localhost:8025), y archivo `.env` (ver `.env.template`) — `config.LoadConfig()` llama `godotenv.Load()` y hace `log.Fatal` si falta `.env`. Además el servidor no arranca sin `VERIFICATION_CODE_KEY` y `RATE_LIMIT_KEY` (distintas, ≥ 32 bytes, sin default: `openssl rand -hex 32`) ni sin `SMTP_HOST`, `SMTP_PORT` y `SMTP_FROM`. Con `APP_ENV=production` exige también `TRUSTED_PROXIES` (`none` si no hay proxy).
 
 ### Migraciones
 
@@ -71,13 +71,29 @@ Módulos existentes: `auth`, `users`, `verification`. Regla verificada por `make
 
 ### Piezas transversales
 
-- `config/env.config.go` — config tipada desde variables de entorno (`Database`, `Server`, `App`, `SMTP`, `Verification`). Solo `main.go` la importa; ningún módulo la conoce.
+- `config/env.config.go` — config tipada desde variables de entorno (`Database`, `Server`, `App`, `SMTP`, `Verification`, `RateLimit`). Solo `main.go` la importa; ningún módulo la conoce.
 - `internal/shared/db/postgres.go` — setup de conexión GORM Postgres (`NewPostgresDB`), usado solo por `main.go`.
 - `internal/shared/security/bcrypt_hasher.go` — `BcryptHasher` implementa a la vez `users/port/out.PasswordHasher` (`Hash`) y `auth/port/out.PasswordVerifier` (`Matches`); se construye una sola vez en `main.go` y se inyecta en ambos módulos.
 - `internal/shared/security/session_tokens.go` — `SessionTokens` implementa `auth/port/out.SessionTokens`: genera el token de sesión con `crypto/rand` y calcula el SHA-256 que se persiste. No guarda ningún secreto. El token en claro solo aparece en la respuesta del login; nunca se loguea.
 - `internal/shared/security/hmac_code_generator.go` — `HMACCodeGenerator` implementa `verification/port/out.CodeGenerator`: códigos de 6 dígitos con `crypto/rand`, persistidos como `hex(HMAC-SHA256(VERIFICATION_CODE_KEY, userID ":" code))`, comparados con `hmac.Equal`. El código en claro nunca se guarda ni se loguea.
 - `internal/shared/email/` — `SMTPSender` (`net/smtp`, STARTTLS obligatorio salvo `APP_ENV=development`, donde solo acepta texto plano hacia loopback; rechaza CR/LF en cabeceras) y `AsyncSender`, que lo envuelve para que la respuesta HTTP no espere al SMTP y loguea fallas sin destinatario ni código. Envía códigos y el aviso de cambio de correo. Lo reutilizará la recuperación de contraseña.
 - `internal/httpx/apperr.go` + `internal/httpx/gin.go` — `AppError` (status/code/message/fields) con factories (`httpx.BadRequest`, `httpx.NotFound`, `httpx.Conflict`, `httpx.Validation`, etc.) y su adaptador Gin: `httpx.Abort(c, err)` escribe el envelope `{"error":{"code","message","fields"}}` y nunca filtra el mensaje interno de un error 5xx (solo lo loguea server-side); `httpx.BindJSON(c, &dst)` hace bind + valida, respondiendo 422 con `fields` poblados o 400 si el body no es JSON.
+
+### Topes de intentos (SPEC 05)
+
+Login, registro, contraseña actual y códigos tienen topes por IP y por cuenta. Al pasarlos responden `429 rate_limited` con `Retry-After`.
+
+- `internal/shared/attempts/` — reglas (`rules.go`) y tipos, solo con la librería estándar: `application` sí puede importarlo. `IPSubject` y `EmailSubject` normalizan lo que se cuenta.
+- `internal/shared/attempts/postgres/` — `Limiter`, que cuenta en la tabla `attempt_counters`. Es infraestructura y `make arch` impide importarla desde el núcleo. Las claves se guardan como HMAC con `RATE_LIMIT_KEY`; los logs solo llevan el nombre de la regla.
+
+Para limitar una acción nueva:
+
+1. Agregar la regla a `rules.go` y a la tabla de su prueba.
+2. Usar el `port/out.AttemptLimiter` del módulo en el caso de uso, y pasar `c.ClientIP()` en el comando como `ClientIP`.
+3. Llamar a `Take` **antes** de hacer el trabajo o de consultar si algo existe. Si solo cuentan los fallos, llamar a `GiveBack` al acertar: contar después dejaría pasar peticiones simultáneas.
+4. Traducir `*attempts.LimitError` con `httpx.RateLimited` en el `toAppError` del módulo.
+
+En local, `DELETE FROM attempt_counters` reinicia todos los topes.
 
 ### Ruteo
 

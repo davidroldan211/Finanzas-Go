@@ -20,11 +20,12 @@ type Module struct {
 // NewVerificationModule construye el módulo. Los adaptadores de Postgres
 // (códigos y proyección read-only de users) se arman aquí; codes, sender y
 // confirmer los construye main: el generador guarda la clave, el sender la
-// configuración SMTP y confirmer delega en el módulo users.
-func NewVerificationModule(db *gorm.DB, codes out.CodeGenerator, sender out.EmailSender, confirmer out.EmailConfirmer) *Module {
+// configuración SMTP, confirmer delega en el módulo users y limiter aplica
+// los topes de intentos (SPEC 05).
+func NewVerificationModule(db *gorm.DB, codes out.CodeGenerator, sender out.EmailSender, confirmer out.EmailConfirmer, limiter out.AttemptLimiter) *Module {
 	repo := postgres.NewVerificationPostgresRepository(db)
 	users := postgres.NewUserLookup(db)
-	svc := application.NewVerificationService(repo, users, codes, sender, confirmer)
+	svc := application.NewVerificationService(repo, users, codes, sender, confirmer, limiter)
 	handler := verificationhttp.NewVerificationHandler(svc)
 
 	return &Module{

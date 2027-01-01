@@ -5,6 +5,7 @@ import (
 	nethttp "net/http"
 
 	"finanzas-api/internal/httpx"
+	"finanzas-api/internal/shared/attempts"
 	"finanzas-api/internal/users/domain"
 )
 
@@ -14,7 +15,11 @@ import (
 func toAppError(err error) *httpx.AppError {
 	var ve *domain.ValidationError
 
+	var limit *attempts.LimitError
+
 	switch {
+	case errors.As(err, &limit):
+		return httpx.RateLimited(limit.RetryAfter).WithErr(err)
 	case errors.Is(err, domain.ErrUserNotFound):
 		return httpx.NotFound("Usuario no encontrado.").WithErr(err)
 	case errors.Is(err, domain.ErrForbidden):

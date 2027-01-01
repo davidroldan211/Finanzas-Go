@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 
+	"finanzas-api/internal/shared/attempts"
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
 
@@ -17,16 +18,31 @@ import (
 // El orden importa: la contraseña se comprueba antes de mirar el correo
 // nuevo (C2), y un correo ocupado sigue el mismo camino que uno libre salvo
 // por el envío (C4, C5). Quien llama no puede distinguirlos.
+//
+// Hay dos topes (SPEC 05): uno para la contraseña actual, que solo cuenta
+// los fallos, y otro para los pedidos de código, que cuenta todos y se
+// aplica antes de consultar si el correo está ocupado.
 func (s *userService) RequestEmailChange(ctx context.Context, actor in.Actor, cmd in.RequestEmailChangeCommand) error {
 	user, err := s.findSelf(ctx, actor, cmd.UserID)
 	if err != nil {
 		return err
 	}
+	byPassword := attempts.PasswordUser.For(user.ID.String())
+	if err := s.limiter.Take(ctx, byPassword); err != nil {
+		return err
+	}
 	if !s.passwords.Matches(cmd.CurrentPassword, user.PasswordHash) {
 		return domain.ErrInvalidPassword
 	}
+	s.giveBack(ctx, byPassword)
 
 	newEmail, err := domain.ParseNewEmail(cmd.NewEmail, user.Email)
+	if err != nil {
+		return err
+	}
+	err = s.limiter.Take(ctx,
+		attempts.CodeRequestAccount.For(user.ID.String()),
+		attempts.CodeRequestIP.For(attempts.IPSubject(cmd.ClientIP)))
 	if err != nil {
 		return err
 	}
@@ -55,10 +71,17 @@ func (s *userService) ConfirmEmailChange(ctx context.Context, actor in.Actor, cm
 	}
 	previousEmail := user.Email
 
+	// Se cuenta antes de validar y se devuelve si el código era correcto.
+	byAccount := attempts.CodeConfirmAccount.For(user.ID.String())
+	byIP := attempts.CodeConfirmIP.For(attempts.IPSubject(cmd.ClientIP))
+	if err := s.limiter.Take(ctx, byAccount, byIP); err != nil {
+		return err
+	}
 	newEmail, err := s.emailCodes.Confirm(ctx, user.ID, cmd.Code)
 	if err != nil {
 		return err
 	}
+	s.giveBack(ctx, byAccount, byIP)
 	if err := s.sessions.RevokeOthers(ctx, user.ID, actor.SessionID); err != nil {
 		return err
 	}
@@ -74,6 +97,16 @@ func (s *userService) ConfirmEmailChange(ctx context.Context, actor in.Actor, cm
 		log.Printf("users: no se pudo avisar del cambio de correo del usuario %s", user.ID)
 	}
 	return nil
+}
+
+// giveBack devuelve un intento correcto. Si falla, la acción sigue: solo
+// queda un intento contado de más. En el log va solo el nombre de la regla.
+func (s *userService) giveBack(ctx context.Context, keys ...attempts.Key) {
+	if err := s.limiter.GiveBack(ctx, keys...); err != nil {
+		for _, k := range keys {
+			log.Printf("users: no se pudo devolver el intento de la regla %s", k.Rule.Name)
+		}
+	}
 }
 
 // findSelf devuelve al usuario solo si actor es él mismo, sin excepción

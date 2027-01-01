@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"finanzas-api/internal/auth/domain"
 	"finanzas-api/internal/auth/port/in"
+	"finanzas-api/internal/shared/attempts"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -132,4 +134,26 @@ func TestLogin_EmailNotVerified_Returns403(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Contains(t, w.Body.String(), `"code":"email_not_verified"`)
 	assert.NotContains(t, w.Body.String(), "token")
+}
+
+// --- SPEC 05 ---
+
+func TestLogin_RateLimited_Returns429WithRetryAfter(t *testing.T) {
+	var got in.LoginCommand
+	router := setupRouter(NewAuthHandler(&mockAuthUseCase{
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
+			got = cmd
+			return "", &attempts.LimitError{RetryAfter: 12 * time.Minute}
+		},
+	}))
+	req := httptest.NewRequest("POST", "/login", bytes.NewBufferString(`{"email":"test@example.com","password":"x"}`))
+	req.RemoteAddr = "203.0.113.7:5555"
+	w := httptest.NewRecorder()
+
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusTooManyRequests, w.Code)
+	assert.Equal(t, "720", w.Header().Get("Retry-After"))
+	assert.Contains(t, w.Body.String(), `"code":"rate_limited"`)
+	assert.Equal(t, "203.0.113.7", got.ClientIP)
 }

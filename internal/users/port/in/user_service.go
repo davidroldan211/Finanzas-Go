@@ -10,6 +10,9 @@ import (
 
 // UserService es el puerto de entrada del módulo users: lo que la
 // aplicación ofrece a sus adaptadores de entrada (p.ej. adapter/in/http).
+//
+// Create, RequestEmailChange y ConfirmEmailChange devuelven
+// *attempts.LimitError al llegar a un tope de intentos (SPEC 05).
 type UserService interface {
 	// Create es el registro público: siempre crea un usuario con rol user.
 	// Devuelve nil tanto si creó el usuario como si el correo ya existía:
@@ -72,6 +75,7 @@ type CreateUserCommand struct {
 	FirstName string
 	LastName  string
 	Password  string
+	ClientIP  string // solo para contar intentos (SPEC 05)
 }
 
 // UpdateUserCommand transporta una actualización parcial: nil significa "no
@@ -91,13 +95,15 @@ type RequestEmailChangeCommand struct {
 	UserID          uuid.UUID
 	NewEmail        string
 	CurrentPassword string
+	ClientIP        string // solo para contar intentos (SPEC 05)
 }
 
 // ConfirmEmailChangeCommand transporta el código recibido en el correo
 // nuevo. No lleva el correo a propósito: se usa el guardado con el código.
 type ConfirmEmailChangeCommand struct {
-	UserID uuid.UUID
-	Code   string
+	UserID   uuid.UUID
+	Code     string
+	ClientIP string // solo para contar intentos (SPEC 05)
 }
 
 // ListUsersQuery transporta los parámetros de paginación.

@@ -22,10 +22,11 @@ type Module struct {
 // NewModule construye el módulo. verifier y tokens son puertos de salida que
 // satisfacen *security.BcryptHasher y *security.SessionTokens, construidos en
 // main. dummyHash es el hash ficticio que usa el login (ver
-// application.NewAuthService).
-func NewModule(db *gorm.DB, verifier out.PasswordVerifier, dummyHash string, tokens out.SessionTokens) *Module {
+// application.NewAuthService). limiter aplica los topes de intentos
+// (SPEC 05).
+func NewModule(db *gorm.DB, verifier out.PasswordVerifier, dummyHash string, tokens out.SessionTokens, limiter out.AttemptLimiter) *Module {
 	finder := postgres.NewUserCredentialsRepository(db)
-	svc := application.NewAuthService(finder, verifier, dummyHash, postgres.NewSessionRepository(db), tokens)
+	svc := application.NewAuthService(finder, verifier, dummyHash, postgres.NewSessionRepository(db), tokens, limiter)
 
 	return &Module{
 		Service: svc,
