@@ -22,6 +22,11 @@ func (b *blockingSender) SendVerificationCode(ctx context.Context, to, code stri
 	return b.err
 }
 
+// SendEmailChangedNotice se comporta igual: las pruebas usan un método u otro.
+func (b *blockingSender) SendEmailChangedNotice(ctx context.Context, to string) error {
+	return b.SendVerificationCode(ctx, to, "")
+}
+
 type captureLog struct {
 	mu    sync.Mutex
 	lines []string
@@ -114,4 +119,36 @@ type senderFunc func(ctx context.Context, to, code string) error
 
 func (f senderFunc) SendVerificationCode(ctx context.Context, to, code string) error {
 	return f(ctx, to, code)
+}
+
+func (f senderFunc) SendEmailChangedNotice(ctx context.Context, to string) error {
+	return f(ctx, to, "")
+}
+
+func TestAsyncSender_Notice_ReturnsBeforeSendAndLogsWithoutRecipient(t *testing.T) {
+	inner := &blockingSender{
+		release: make(chan struct{}),
+		called:  make(chan struct{}),
+		err:     errors.New("rechazado: <ana@ejemplo.co>"),
+	}
+	logs := &captureLog{}
+	a := NewAsyncSender(inner, time.Second)
+	a.logf = logs.logf
+
+	// inner sigue bloqueado: si el aviso esperara el envío, no volvería.
+	if err := a.SendEmailChangedNotice(context.Background(), "ana@ejemplo.co"); err != nil {
+		t.Fatalf("expected nil, got %v", err)
+	}
+	<-inner.called
+	close(inner.release)
+	a.Wait()
+
+	logs.mu.Lock()
+	defer logs.mu.Unlock()
+	if len(logs.lines) != 1 || !strings.Contains(logs.lines[0], "aviso de cambio de correo") {
+		t.Fatalf("expected one log line about the notice, got %v", logs.lines)
+	}
+	if strings.Contains(logs.lines[0], "ana@ejemplo.co") {
+		t.Fatalf("log leaked the recipient: %q", logs.lines[0])
+	}
 }

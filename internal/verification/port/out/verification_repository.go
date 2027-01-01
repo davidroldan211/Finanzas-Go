@@ -23,6 +23,8 @@ type VerificationRepository interface {
 	// código le quedan intentos, y devuelve el total. Sin intentos
 	// disponibles devuelve domain.ErrAttemptsExhausted.
 	IncrementAttempts(ctx context.Context, id uuid.UUID) (int, error)
-	// MarkUsed marca el código como usado en at.
+	// MarkUsed marca el código como usado en at, de forma atómica y solo si
+	// nadie lo usó antes: de varias peticiones simultáneas gana una. Las
+	// demás reciben domain.ErrCodeAlreadyUsed.
 	MarkUsed(ctx context.Context, id uuid.UUID, at time.Time) error
 }

@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	nethttp "net/http"
 
 	"finanzas-api/internal/httpx"
 	"finanzas-api/internal/users/domain"
@@ -16,10 +17,15 @@ func toAppError(err error) *httpx.AppError {
 	switch {
 	case errors.Is(err, domain.ErrUserNotFound):
 		return httpx.NotFound("Usuario no encontrado.").WithErr(err)
-	case errors.Is(err, domain.ErrEmailTaken):
-		return httpx.Conflict("El email ya está registrado.").WithErr(err)
 	case errors.Is(err, domain.ErrForbidden):
 		return httpx.Forbidden("Solo un administrador puede cambiar el rol o el estado de una cuenta.").WithErr(err)
+	case errors.Is(err, domain.ErrInvalidPassword):
+		// 403 y no 401: el cliente lo distingue de una sesión vencida.
+		return httpx.New(nethttp.StatusForbidden, "invalid_password", "La contraseña actual no es correcta.").WithErr(err)
+	case errors.Is(err, domain.ErrEmailChangeTooSoon):
+		return httpx.TooManyRequests("Espera un minuto antes de pedir otro código.").WithErr(err)
+	case errors.Is(err, domain.ErrInvalidEmailCode):
+		return httpx.New(nethttp.StatusBadRequest, "invalid_code", "El código no es válido o ya venció. Pide uno nuevo.").WithErr(err)
 	case errors.Is(err, domain.ErrInvalidUserID):
 		return httpx.BadRequest("ID de usuario inválido.").WithErr(err)
 	case errors.As(err, &ve):

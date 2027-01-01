@@ -11,49 +11,65 @@ import (
 // DefaultAsyncTimeout es el tiempo máximo de un envío en segundo plano.
 const DefaultAsyncTimeout = 10 * time.Second
 
-// codeSender es lo que AsyncSender envuelve: cualquier implementación de
-// verification/port/out.EmailSender.
-type codeSender interface {
+// mailSender es lo que AsyncSender envuelve; lo implementa SMTPSender.
+type mailSender interface {
 	SendVerificationCode(ctx context.Context, to, code string) error
+	SendEmailChangedNotice(ctx context.Context, to string) error
 }
 
-// AsyncSender decora un EmailSender para que el envío no bloquee la
+// AsyncSender decora un mailSender para que el envío no bloquee la
 // petición HTTP (SPEC 02, A5): el tiempo de respuesta no depende del SMTP.
 // Cada envío corre en una goroutine con su propio plazo, desligado de la
-// cancelación de la petición, y SendVerificationCode devuelve nil de
-// inmediato.
+// cancelación de la petición, y cada método devuelve nil de inmediato.
 type AsyncSender struct {
-	inner   codeSender
+	inner   mailSender
 	timeout time.Duration
 	logf    func(format string, args ...any)
 	wg      sync.WaitGroup
 }
 
 // NewAsyncSender envuelve inner con un timeout por envío.
-func NewAsyncSender(inner codeSender, timeout time.Duration) *AsyncSender {
+func NewAsyncSender(inner mailSender, timeout time.Duration) *AsyncSender {
 	return &AsyncSender{inner: inner, timeout: timeout, logf: log.Printf}
 }
 
 // SendVerificationCode lanza el envío y devuelve nil sin esperar. Si el
 // envío falla, el error se registra sin el destinatario ni el código.
 func (a *AsyncSender) SendVerificationCode(ctx context.Context, to, code string) error {
+	a.background(ctx, "el código de verificación", to, code, func(ctx context.Context) error {
+		return a.inner.SendVerificationCode(ctx, to, code)
+	})
+	return nil
+}
+
+// SendEmailChangedNotice lanza el aviso y devuelve nil sin esperar. Si el
+// envío falla, el error se registra sin el destinatario (SPEC 03, C11).
+func (a *AsyncSender) SendEmailChangedNotice(ctx context.Context, to string) error {
+	a.background(ctx, "el aviso de cambio de correo", to, "", func(ctx context.Context) error {
+		return a.inner.SendEmailChangedNotice(ctx, to)
+	})
+	return nil
+}
+
+// background corre send en una goroutine con su propio plazo. what nombra
+// el correo en los logs; to y code solo se usan para quitarlos del error.
+func (a *AsyncSender) background(ctx context.Context, what, to, code string, send func(context.Context) error) {
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
 		defer func() {
 			if r := recover(); r != nil {
-				a.logf("email: el envío del código de verificación entró en pánico")
+				a.logf("email: el envío de %s entró en pánico", what)
 			}
 		}()
 
 		// WithoutCancel: la petición HTTP termina antes que el envío.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.timeout)
 		defer cancel()
-		if err := a.inner.SendVerificationCode(ctx, to, code); err != nil {
-			a.logf("email: no se pudo enviar el código de verificación: %s", redact(err.Error(), to, code))
+		if err := send(ctx); err != nil {
+			a.logf("email: no se pudo enviar %s: %s", what, redact(err.Error(), to, code))
 		}
 	}()
-	return nil
 }
 
 // Wait espera a que terminen los envíos en curso. Lo usan las pruebas y

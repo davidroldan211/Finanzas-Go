@@ -79,7 +79,7 @@ var uid = uuid.MustParse("33333333-3333-3333-3333-333333333333")
 // creado hace 2 minutos (fuera del cooldown).
 func newState() *state {
 	s := &state{target: &domain.Target{UserID: uid, Email: email}}
-	s.verification = domain.NewVerification(uid, email, codes{}.Hash(uid, "123456"), time.Now().Add(-2*time.Minute))
+	s.verification = domain.NewVerification(uid, email, domain.PurposeEmailVerification, codes{}.Hash(uid, "123456"), time.Now().Add(-2*time.Minute))
 	return s
 }
 

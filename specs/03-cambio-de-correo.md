@@ -1,6 +1,6 @@
 # SPEC 03 — Cambio de correo con confirmación
 
-> **Estado:** Borrador
+> **Estado:** Implementado
 > **Tipo:** feat
 > **Depende de:** SPEC 01, SPEC 02
 > **Historias:** HU-25 (nueva; esta spec la agrega a `alcance.md` en el Paso 1)
@@ -77,7 +77,7 @@ StartEmailChange(ctx context.Context, userID uuid.UUID, newEmail string, deliver
 ConfirmEmailChange(ctx context.Context, userID uuid.UUID, code string) (string, error)
 ```
 
-Ninguno de los dos tiene ruta HTTP en `verification`. Los puertos de salida de `verification` no cambian.
+Ninguno de los dos tiene ruta HTTP en `verification`. Los puertos de salida de `verification` conservan sus firmas. `MarkUsed` ahora solo marca un código sin usar; si otra petición lo usó primero, devuelve `ErrCodeAlreadyUsed`, que `ConfirmEmailChange` convierte en `ErrInvalidCode`.
 
 ### `users`
 
@@ -198,7 +198,7 @@ Ambas rutas nuevas usan `guard("user", "admin")`.
   - C4. Con un correo ocupado (también de un usuario eliminado), la respuesta es idéntica byte a byte a la de uno libre, y no se envía ningún correo.
   - C5. El código se guarda y el cooldown se aplica igual con un correo libre que con uno ocupado. El `429` no permite distinguirlos.
   - C6. `ConfirmEmailChange` responde el mismo `400` en todas las fallas de código, incluido un correo que se ocupó después de pedir el cambio.
-  - C7. El código hereda C1, C2, C4 y C5 de SPEC 02: HMAC, nunca en claro fuera del correo, intento contado antes de comparar, vencimiento y un solo uso.
+  - C7. El código hereda C1, C2, C4 y C5 de SPEC 02: HMAC, nunca en claro fuera del correo, intento contado antes de comparar, vencimiento y un solo uso. De dos confirmaciones simultáneas con el mismo código, solo una lo gasta.
   - C8. Un código de un propósito no sirve para el otro: `/verification/confirm` no acepta uno de cambio de correo, ni al revés.
   - C9. El correo que se escribe es el que se guardó con el código, nunca uno que llegue en la petición de confirmar.
   - C10. El aviso va al correo anterior, solo después de un cambio exitoso, y no incluye el correo nuevo. Si falla, el cambio se mantiene.
@@ -251,24 +251,24 @@ Ambas rutas nuevas usan `guard("user", "admin")`.
 
 ## 6. Criterios de aceptación
 
-- [ ] `make ci` pasa.
-- [ ] `make arch` pasa, y ni `users` ni `verification` importan paquetes del otro módulo.
-- [ ] De punta a punta con Postgres y Mailpit local: pedir el cambio (`202`), entrar todavía con el correo anterior (`200`), confirmar con el código (`200`), entrar con el nuevo (`200`) y no poder entrar con el anterior (`401`). (prueba manual)
-- [ ] Un admin que intenta cambiar el correo de otro usuario recibe `404`. (C1; prueba de aplicación)
-- [ ] Con la contraseña actual incorrecta responde `403 invalid_password` y no se guarda ni envía nada. (C2; pruebas de aplicación y handler)
-- [ ] Antes de confirmar, `users.email` y `email_verified_at` no cambian. Después, ambos tienen valores nuevos. (C3; prueba de aplicación y prueba manual)
-- [ ] `PUT /api/v1/users/:id` con `email` responde `422` con `fields.email` y no cambia nada, también para un admin. (C3; prueba de handler)
-- [ ] Un `PUT` de nombre que leyó al usuario antes de confirmar no restaura el correo anterior. (C3; prueba manual o de repositorio contra Postgres local)
-- [ ] Con un correo libre, uno registrado y uno de un usuario eliminado, la respuesta es el mismo `202` byte a byte. Solo el libre recibe un correo. (C4; prueba de handler y prueba manual con Mailpit)
-- [ ] Dos pedidos seguidos responden `202` y `429`, tanto con un correo libre como con uno ocupado. (C5; pruebas de aplicación y prueba manual)
-- [ ] Las fallas de `confirm` responden el mismo `400` byte a byte, incluido un correo que otro usuario registró después de pedir el cambio. (C6; pruebas de aplicación y handler)
-- [ ] Tras 5 intentos fallidos, el código correcto responde `400`. Un código vencido o usado, también. (C7; prueba de aplicación)
-- [ ] Un código de cambio de correo no sirve en `/api/v1/verification/confirm`, ni uno de registro en `email-change/confirm`. (C8; prueba de aplicación)
-- [ ] El cuerpo de `confirm` con un campo `new_email` adicional no altera el correo que se guarda. (C9; prueba de handler)
-- [ ] El correo anterior recibe un solo aviso, que no contiene el nuevo. Con el SMTP caído, el cambio se mantiene y responde `200`. (C10; pruebas y prueba manual)
-- [ ] Ningún log contiene los correos, la contraseña ni el código. (C11; pruebas y búsqueda en los logs de la prueba manual)
-- [ ] Un usuario inactivo con un token vigente recibe `404` en ambas rutas. (C12; prueba de aplicación)
-- [ ] `alcance.md` incluye HU-25 y el correo en CAP-04, y el glosario define "Correo pendiente".
+- [x] `make ci` pasa.
+- [x] `make arch` pasa, y ni `users` ni `verification` importan paquetes del otro módulo.
+- [x] De punta a punta con Postgres y Mailpit local: pedir el cambio (`202`), entrar todavía con el correo anterior (`200`), confirmar con el código (`200`), entrar con el nuevo (`200`) y no poder entrar con el anterior (`401`). (prueba manual)
+- [x] Un admin que intenta cambiar el correo de otro usuario recibe `404`. (C1; prueba de aplicación)
+- [x] Con la contraseña actual incorrecta responde `403 invalid_password` y no se guarda ni envía nada. (C2; pruebas de aplicación y handler)
+- [x] Antes de confirmar, `users.email` y `email_verified_at` no cambian. Después, ambos tienen valores nuevos. (C3; prueba de aplicación y prueba manual)
+- [x] `PUT /api/v1/users/:id` con `email` responde `422` con `fields.email` y no cambia nada, también para un admin. (C3; prueba de handler)
+- [x] Un `PUT` de nombre que leyó al usuario antes de confirmar no restaura el correo anterior. (C3; prueba manual o de repositorio contra Postgres local)
+- [x] Con un correo libre, uno registrado y uno de un usuario eliminado, la respuesta es el mismo `202` byte a byte. Solo el libre recibe un correo. (C4; prueba de handler y prueba manual con Mailpit)
+- [x] Dos pedidos seguidos responden `202` y `429`, tanto con un correo libre como con uno ocupado. (C5; pruebas de aplicación y prueba manual)
+- [x] Las fallas de `confirm` responden el mismo `400` byte a byte, incluido un correo que otro usuario registró después de pedir el cambio. (C6; pruebas de aplicación y handler)
+- [x] Tras 5 intentos fallidos, el código correcto responde `400`. Un código vencido o usado, también. De varias confirmaciones simultáneas con el código correcto, solo una responde `200`. (C7; pruebas de aplicación y repositorio, y prueba manual)
+- [x] Un código de cambio de correo no sirve en `/api/v1/verification/confirm`, ni uno de registro en `email-change/confirm`. (C8; prueba de aplicación)
+- [x] El cuerpo de `confirm` con un campo `new_email` adicional no altera el correo que se guarda. (C9; prueba de handler)
+- [x] El correo anterior recibe un solo aviso, que no contiene el nuevo. Con el SMTP caído, el cambio se mantiene y responde `200`. (C10; pruebas y prueba manual)
+- [x] Ningún log contiene los correos, la contraseña ni el código. (C11; pruebas y búsqueda en los logs de la prueba manual)
+- [x] Un usuario inactivo con un token vigente recibe `404` en ambas rutas. (C12; prueba de aplicación)
+- [x] `alcance.md` incluye HU-25 y el correo en CAP-04, y el glosario define "Correo pendiente".
 
 ## 7. Decisiones
 
@@ -300,6 +300,7 @@ Ambas rutas nuevas usan `guard("user", "admin")`.
 - **Sí:** un adaptador en `cmd/finanzas` une los dos módulos y traduce los sentinelas. Ninguno importa al otro.
 - **Sí:** guardar el código aunque el correo esté ocupado. Sin esa fila, el `429` delataría qué correos están libres.
 - **Sí:** marcar el código como usado antes de cambiar el correo. Si el cambio falla, la persona pide otro código, pero un código nunca se usa dos veces.
+- **Sí:** `MarkUsed` atómico, con `used_at IS NULL`. Sin esa condición, dos confirmaciones simultáneas gastaban el mismo código. Agregado durante la implementación, con aprobación de la persona (2027-01-01).
 - **Sí:** `ChangeEmail` como escritura propia, y `Update` sin la columna `email`. Un `PUT` simultáneo no puede restaurar el correo anterior.
 - **Sí:** `404` para un usuario inactivo. El guard solo revisa el token, que puede seguir vigente tras la desactivación.
 - **Sí:** reutilizar el correo del código de SPEC 02 tal cual. Su texto también sirve para este caso.

@@ -83,11 +83,14 @@ func (r *verificationPostgresRepository) IncrementAttempts(ctx context.Context, 
 }
 
 func (r *verificationPostgresRepository) MarkUsed(ctx context.Context, id uuid.UUID, at time.Time) error {
-	err := r.db.WithContext(ctx).Model(&verificationModel{}).
-		Where("id = ?", id).
-		Update("used_at", at).Error
-	if err != nil {
-		return fmt.Errorf("verification: mark used: %w", err)
+	res := r.db.WithContext(ctx).Model(&verificationModel{}).
+		Where("id = ? AND used_at IS NULL", id).
+		Update("used_at", at)
+	if res.Error != nil {
+		return fmt.Errorf("verification: mark used: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrCodeAlreadyUsed
 	}
 	return nil
 }

@@ -1,6 +1,8 @@
 package http
 
 import (
+	"encoding/json"
+
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
 
@@ -29,18 +31,21 @@ func (r CreateUserRequest) toCommand() in.CreateUserCommand {
 
 // UpdateUserRequest representa la estructura de la petición para actualizar
 // usuario. Un campo ausente en el JSON queda nil y no se toca.
+//
+// Email solo existe para detectar que el cliente lo mandó, con cualquier
+// valor, y responder 422 en vez de ignorarlo (SPEC 03). Nunca llega al
+// comando.
 type UpdateUserRequest struct {
-	Email     *string `json:"email" binding:"omitempty,email"`
-	FirstName *string `json:"first_name" binding:"omitempty"`
-	LastName  *string `json:"last_name" binding:"omitempty"`
-	IsActive  *bool   `json:"is_active" binding:"omitempty"`
-	Role      *string `json:"role" binding:"omitempty,oneof=admin user"`
+	Email     json.RawMessage `json:"email"`
+	FirstName *string         `json:"first_name" binding:"omitempty"`
+	LastName  *string         `json:"last_name" binding:"omitempty"`
+	IsActive  *bool           `json:"is_active" binding:"omitempty"`
+	Role      *string         `json:"role" binding:"omitempty,oneof=admin user"`
 }
 
 func (r UpdateUserRequest) toCommand(id uuid.UUID) in.UpdateUserCommand {
 	return in.UpdateUserCommand{
 		ID:        id,
-		Email:     r.Email,
 		FirstName: r.FirstName,
 		LastName:  r.LastName,
 		Role:      r.Role,

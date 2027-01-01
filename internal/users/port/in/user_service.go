@@ -20,7 +20,8 @@ type UserService interface {
 	GetByID(ctx context.Context, actor Actor, id uuid.UUID) (*domain.User, error)
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
 	// Update solo permite actualizar al propio usuario, o a cualquiera si
-	// actor es admin. Role e IsActive solo los puede cambiar un admin.
+	// actor es admin. Role e IsActive solo los puede cambiar un admin. El
+	// correo no se cambia aquí, sino con RequestEmailChange.
 	Update(ctx context.Context, actor Actor, cmd UpdateUserCommand) (*domain.User, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	// MarkEmailVerified marca como verificado el correo del usuario. No
@@ -29,6 +30,13 @@ type UserService interface {
 	// de validar el código (SPEC 02). Es idempotente.
 	MarkEmailVerified(ctx context.Context, userID uuid.UUID) error
 	List(ctx context.Context, q ListUsersQuery) ([]*domain.User, error)
+	// RequestEmailChange envía un código al correo nuevo. Solo el propio
+	// usuario puede pedirlo, con su contraseña actual. Devuelve nil también
+	// si el correo ya está ocupado, sin enviar nada (SPEC 03, C4).
+	RequestEmailChange(ctx context.Context, actor Actor, cmd RequestEmailChangeCommand) error
+	// ConfirmEmailChange cambia el correo si el código es válido y avisa al
+	// correo anterior. Solo el propio usuario puede confirmarlo.
+	ConfirmEmailChange(ctx context.Context, actor Actor, cmd ConfirmEmailChangeCommand) error
 }
 
 // Actor es quien ejecuta la operación, tomado de un token ya verificado
@@ -46,6 +54,12 @@ func (a Actor) CanAccess(userID uuid.UUID) bool {
 	return a.IsAdmin() || (a.ID != uuid.Nil && a.ID == userID)
 }
 
+// IsSelf indica si el actor es el usuario userID, sin excepción para un
+// admin: el correo es la llave de acceso y solo lo cambia su dueño.
+func (a Actor) IsSelf(userID uuid.UUID) bool {
+	return a.ID != uuid.Nil && a.ID == userID
+}
+
 // CreateUserCommand transporta los datos del registro. Password va en texto
 // plano hasta que la aplicación lo hashea vía out.PasswordHasher. No lleva
 // rol a propósito: el registro público nunca elige su rol.
@@ -60,11 +74,26 @@ type CreateUserCommand struct {
 // cambiar este campo". La aplicación hace el merge, no el adaptador HTTP.
 type UpdateUserCommand struct {
 	ID        uuid.UUID
-	Email     *string
 	FirstName *string
 	LastName  *string
 	Role      *string
 	IsActive  *bool
+}
+
+// RequestEmailChangeCommand transporta el pedido de cambio de correo.
+// CurrentPassword va en texto plano hasta que out.PasswordVerifier la
+// compara; nunca se guarda ni se registra.
+type RequestEmailChangeCommand struct {
+	UserID          uuid.UUID
+	NewEmail        string
+	CurrentPassword string
+}
+
+// ConfirmEmailChangeCommand transporta el código recibido en el correo
+// nuevo. No lleva el correo a propósito: se usa el guardado con el código.
+type ConfirmEmailChangeCommand struct {
+	UserID uuid.UUID
+	Code   string
 }
 
 // ListUsersQuery transporta los parámetros de paginación.

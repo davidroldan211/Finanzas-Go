@@ -10,29 +10,45 @@ import (
 
 var t0 = time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 
-func TestNewVerification_SetsPolicy(t *testing.T) {
-	userID := uuid.New()
-	v := NewVerification(userID, "ana@ejemplo.co", "hash-1", t0)
+func TestNewVerification_SamePolicyForEveryPurpose(t *testing.T) {
+	for _, purpose := range []string{PurposeEmailVerification, PurposeEmailChange} {
+		t.Run(purpose, func(t *testing.T) {
+			userID := uuid.New()
+			v := NewVerification(userID, "ana@ejemplo.co", purpose, "hash-1", t0)
 
-	if v.UserID != userID || v.Email != "ana@ejemplo.co" || v.Purpose != PurposeEmailVerification {
-		t.Fatalf("identity fields not set: %+v", v)
+			if v.UserID != userID || v.Email != "ana@ejemplo.co" || v.Purpose != purpose {
+				t.Fatalf("identity fields not set: %+v", v)
+			}
+			if v.CodeHash != "hash-1" {
+				t.Fatalf("expected CodeHash hash-1, got %q", v.CodeHash)
+			}
+			if !v.ExpiresAt.Equal(t0.Add(15 * time.Minute)) {
+				t.Fatalf("expected ExpiresAt now+15m, got %v", v.ExpiresAt)
+			}
+			if v.CooldownUntil == nil || !v.CooldownUntil.Equal(t0.Add(60*time.Second)) {
+				t.Fatalf("expected CooldownUntil now+60s, got %v", v.CooldownUntil)
+			}
+			if v.Attempts != 0 || v.MaxAttempts != 5 || v.UsedAt != nil {
+				t.Fatalf("expected 0/5 attempts and unused, got %+v", v)
+			}
+		})
 	}
-	if v.CodeHash != "hash-1" {
-		t.Fatalf("expected CodeHash hash-1, got %q", v.CodeHash)
+}
+
+// Renovar un código no lo convierte en uno de otro propósito (SPEC 03, C8).
+func TestRenew_KeepsPurpose(t *testing.T) {
+	v := NewVerification(uuid.New(), "ana@ejemplo.co", PurposeEmailChange, "hash-1", t0)
+
+	if err := v.Renew("hash-2", t0.Add(ResendCooldown)); err != nil {
+		t.Fatalf("Renew returned error: %v", err)
 	}
-	if !v.ExpiresAt.Equal(t0.Add(15 * time.Minute)) {
-		t.Fatalf("expected ExpiresAt now+15m, got %v", v.ExpiresAt)
-	}
-	if v.CooldownUntil == nil || !v.CooldownUntil.Equal(t0.Add(60*time.Second)) {
-		t.Fatalf("expected CooldownUntil now+60s, got %v", v.CooldownUntil)
-	}
-	if v.Attempts != 0 || v.MaxAttempts != 5 || v.UsedAt != nil {
-		t.Fatalf("expected 0/5 attempts and unused, got %+v", v)
+	if v.Purpose != PurposeEmailChange {
+		t.Fatalf("expected purpose %q, got %q", PurposeEmailChange, v.Purpose)
 	}
 }
 
 func TestRenew_BeforeCooldown_ReturnsErrAndChangesNothing(t *testing.T) {
-	v := NewVerification(uuid.New(), "ana@ejemplo.co", "hash-1", t0)
+	v := NewVerification(uuid.New(), "ana@ejemplo.co", PurposeEmailVerification, "hash-1", t0)
 	v.Attempts = 2
 	before := *v
 
@@ -48,7 +64,7 @@ func TestRenew_BeforeCooldown_ReturnsErrAndChangesNothing(t *testing.T) {
 }
 
 func TestRenew_AfterCooldown_ResetsEverything(t *testing.T) {
-	v := NewVerification(uuid.New(), "ana@ejemplo.co", "hash-1", t0)
+	v := NewVerification(uuid.New(), "ana@ejemplo.co", PurposeEmailVerification, "hash-1", t0)
 	used := t0.Add(time.Minute)
 	v.Attempts = 5
 	v.UsedAt = &used
@@ -85,7 +101,7 @@ func TestCanConfirm(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			v := NewVerification(uuid.New(), "ana@ejemplo.co", "hash", t0)
+			v := NewVerification(uuid.New(), "ana@ejemplo.co", PurposeEmailVerification, "hash", t0)
 			tc.mutate(v)
 			if got := v.CanConfirm(tc.at); got != tc.want {
 				t.Fatalf("CanConfirm = %v, want %v", got, tc.want)

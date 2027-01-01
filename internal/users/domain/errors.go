@@ -12,6 +12,16 @@ var (
 	// ErrForbidden indica que quien ejecuta la operación no tiene permiso
 	// para el cambio pedido (p.ej. un usuario que intenta cambiar su rol).
 	ErrForbidden = errors.New("forbidden")
+	// ErrInvalidPassword indica que la contraseña actual no es correcta al
+	// pedir un cambio de correo (SPEC 03).
+	ErrInvalidPassword = errors.New("invalid current password")
+	// ErrEmailChangeTooSoon indica que todavía no pasó la espera mínima
+	// entre dos códigos de cambio de correo.
+	ErrEmailChangeTooSoon = errors.New("email change requested too soon")
+	// ErrInvalidEmailCode es la única falla al confirmar un cambio de
+	// correo. Cubre cualquier problema con el código y también un correo que
+	// otro usuario ocupó entretanto: no se distinguen (A5).
+	ErrInvalidEmailCode = errors.New("invalid email change code")
 )
 
 // ValidationError agrupa errores de campo. Los adaptadores de entrada la

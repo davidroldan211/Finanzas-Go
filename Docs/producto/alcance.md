@@ -12,7 +12,7 @@ Lista de todo lo que la app podría hacer, agrupado por épica. El ID se mantien
 | CAP-01 | Identidad | Registro con verificación de correo |
 | CAP-02 | Identidad | Inicio y cierre de sesión |
 | CAP-03 | Identidad | Recuperar y cambiar contraseña |
-| CAP-04 | Identidad | Perfil: nombre, moneda principal, zona horaria |
+| CAP-04 | Identidad | Perfil: nombre, correo, moneda principal, zona horaria |
 | CAP-05 | Identidad | Eliminar la propia cuenta y todos sus datos |
 | CAP-06 | Identidad | Exportar todos los datos propios |
 | CAP-10 | Cuentas | Crear, editar y archivar cuentas (efectivo, ahorros, corriente, billetera digital, tarjeta de crédito) |
@@ -89,6 +89,7 @@ El recorrido del usuario va de izquierda a derecha. Debajo de cada actividad, la
 | | HU-03 Entrar y salir | HU-07 Cuenta en otra moneda | HU-10 Transferir entre cuentas | HU-14 Resumen del mes | HU-18 Gestionar categorías |
 | | HU-04 Recuperar contraseña | HU-22 Cupo de la tarjeta | HU-11 Pagar tarjeta | HU-15 Buscar movimientos | HU-19 Archivar cuenta |
 | | HU-20 Elegir moneda principal | HU-23 Corte y pago de la tarjeta | | HU-24 Ajustar tasa de cambio | HU-21 Exportar / borrar mis datos |
+| | HU-25 Cambiar correo | | | | |
 | **después** | | Deudas y préstamos | Recurrentes, importar extracto | Presupuestos, metas, tendencias | Reglas automáticas |
 
 ### Historias del MVP
@@ -102,6 +103,7 @@ Redacción corta. Cada una se convierte en spec completa con criterios de acepta
 | HU-03 | Como usuario quiero entrar y salir de mi sesión para proteger mis datos en dispositivos compartidos. | CAP-02 |
 | HU-04 | Como usuario quiero recuperar el acceso si olvido mi contraseña. | CAP-03 |
 | HU-20 | Como usuario quiero elegir mi moneda principal para ver mi patrimonio en ella. | CAP-04 |
+| HU-25 | Como usuario quiero cambiar mi correo para no perder el acceso si dejo de usar el anterior. | CAP-04 |
 | HU-05 | Como usuario quiero crear una cuenta de tipo efectivo, banco, billetera o tarjeta para reflejar dónde está mi dinero. | CAP-10 |
 | HU-06 | Como usuario quiero indicar el saldo con el que empieza una cuenta para que la app arranque con mis números reales. | CAP-12 |
 | HU-07 | Como usuario quiero crear una cuenta en dólares para registrar el dinero que tengo en esa moneda. | CAP-11 |

@@ -2,6 +2,7 @@ package out
 
 import (
 	"context"
+	"time"
 
 	"finanzas-api/internal/users/domain"
 
@@ -13,10 +14,18 @@ import (
 // (p.ej. adapter/out/postgres).
 type UserRepository interface {
 	Save(ctx context.Context, u *domain.User) error
+	// Update guarda los cambios de un usuario no eliminado, salvo el correo:
+	// para eso está ChangeEmail. Devuelve domain.ErrUserNotFound si no hay
+	// un usuario vigente con ese ID.
 	Update(ctx context.Context, u *domain.User) error
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.User, error)
 	FindByEmail(ctx context.Context, email string) (*domain.User, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	List(ctx context.Context, limit, offset int) ([]*domain.User, error)
 	ExistsByEmail(ctx context.Context, email string) (bool, error)
+	// ChangeEmail escribe email y email_verified_at de un usuario no
+	// eliminado, en una sola sentencia (SPEC 03). Devuelve
+	// domain.ErrEmailTaken si otro usuario ya tiene ese correo y
+	// domain.ErrUserNotFound si no hay un usuario vigente con ese ID.
+	ChangeEmail(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error
 }

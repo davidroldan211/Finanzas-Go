@@ -88,7 +88,8 @@ func main() {
 		emailConfirmerFunc(func(ctx context.Context, userID uuid.UUID) error {
 			return userModule.Service.MarkEmailVerified(ctx, userID)
 		}))
-	userModule = users.NewModule(db, hasher, verifyModule.Service)
+	userModule = users.NewModule(db, hasher, verifyModule.Service,
+		hasher, emailChangeAdapter{verification: verifyModule.Service}, mailer)
 	authModule := auth.NewModule(db, hasher, tokens)
 
 	authModule.RegisterRoutes(r)
