@@ -34,7 +34,9 @@ type errorBody struct {
 func Abort(c *gin.Context, err error) {
 	app := Wrap(err)
 	if app.Status >= 500 && app.Err != nil {
-		log.Printf("httpx: %s %s -> %v", c.Request.Method, c.Request.URL.Path, app.Err)
+		// %q escapa los saltos de línea: la ruta y el error pueden traer
+		// datos del cliente, que no deben crear líneas de log falsas.
+		log.Printf("httpx: %s %q -> %q", c.Request.Method, c.Request.URL.Path, app.Err)
 	}
 	c.AbortWithStatusJSON(app.Status, errorBody{Error: app})
 }

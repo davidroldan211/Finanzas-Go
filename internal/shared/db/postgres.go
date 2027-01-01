@@ -4,6 +4,7 @@ import (
 	"finanzas-api/config"
 	"fmt"
 	"log"
+	"os"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -13,10 +14,11 @@ func NewPostgresDB(cfg *config.Config) (*gorm.DB, error) {
 	dsn := cfg.GetDatabaseURL()
 
 	if cfg.IsDevelopment() {
-		fmt.Println("Conectando a la base de datos PostgreSQL con la URL: \n", dsn)
+		// Nunca registrar dsn: incluye la contraseña.
+		log.Printf("Conectando a PostgreSQL en %s:%d, base %s", cfg.Database.Host, cfg.Database.Port, cfg.Database.Name)
 	}
 
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(postgres.Open(dsn), newGormConfig(log.New(os.Stdout, "\r\n", log.LstdFlags)))
 	if err != nil {
 		return nil, fmt.Errorf("error al conectar con la base de datos: %w", err)
 	}
