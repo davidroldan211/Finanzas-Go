@@ -1,7 +1,9 @@
 package httpx
 
 import (
+	"bytes"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -124,5 +126,25 @@ func TestBindJSON_ValidBody_ReturnsTrue(t *testing.T) {
 	}
 	if dst.Email != "a@b.com" {
 		t.Fatalf("expected email to be bound, got %q", dst.Email)
+	}
+}
+
+func TestAbort_LogEscapesLineBreaks(t *testing.T) {
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(prev) })
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/x%0Alinea-falsa", nil)
+
+	Abort(c, errors.New("fallo\notra-linea"))
+
+	if got := strings.Count(buf.String(), "\n"); got != 1 {
+		t.Fatalf("expected a single log line, got %d: %q", got, buf.String())
+	}
+	if !strings.Contains(buf.String(), `/x\nlinea-falsa`) {
+		t.Fatalf("expected escaped path in log, got %q", buf.String())
 	}
 }
