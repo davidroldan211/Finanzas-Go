@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"finanzas-api/internal/shared/money"
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
 	"finanzas-api/internal/users/port/out"
@@ -27,6 +28,7 @@ type stubUserRepository struct {
 	changeEmailFunc       func(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error
 	markEmailVerifiedFunc func(ctx context.Context, id uuid.UUID, verifiedAt time.Time) error
 	setPasswordFunc       func(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error
+	setMainCurrencyFunc   func(ctx context.Context, id uuid.UUID, currency money.Currency) error
 
 	saveCalled          bool
 	existsByEmailCalled bool
@@ -92,6 +94,13 @@ func (s *stubUserRepository) MarkEmailVerified(ctx context.Context, id uuid.UUID
 func (s *stubUserRepository) SetPassword(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error {
 	if s.setPasswordFunc != nil {
 		return s.setPasswordFunc(ctx, id, hash, verifiedAt)
+	}
+	return nil
+}
+
+func (s *stubUserRepository) SetMainCurrency(ctx context.Context, id uuid.UUID, currency money.Currency) error {
+	if s.setMainCurrencyFunc != nil {
+		return s.setMainCurrencyFunc(ctx, id, currency)
 	}
 	return nil
 }

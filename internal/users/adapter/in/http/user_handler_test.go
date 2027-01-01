@@ -11,6 +11,7 @@ import (
 
 	"finanzas-api/internal/httpx"
 	"finanzas-api/internal/shared/attempts"
+	"finanzas-api/internal/shared/money"
 	"finanzas-api/internal/users/application"
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
@@ -61,6 +62,12 @@ func (s *stubUserService) RequestPasswordReset(ctx context.Context, cmd in.Reque
 }
 func (s *stubUserService) ResetPassword(ctx context.Context, cmd in.ResetPasswordCommand) error {
 	return nil
+}
+func (s *stubUserService) GetPreferences(ctx context.Context, actor in.Actor, userID uuid.UUID) (domain.Preferences, error) {
+	return domain.Preferences{}, nil
+}
+func (s *stubUserService) UpdatePreferences(ctx context.Context, actor in.Actor, cmd in.UpdatePreferencesCommand) (domain.Preferences, error) {
+	return domain.Preferences{}, nil
 }
 func (s *stubUserService) List(ctx context.Context, q in.ListUsersQuery) ([]*domain.User, error) {
 	return s.listFunc(ctx, q)
@@ -482,8 +489,8 @@ func TestCreateUser_DomainRulesReachTheResponse(t *testing.T) {
 
 // memUserRepository implementa out.UserRepository en memoria: solo lo que
 // usa el registro y la recuperación de contraseña. exists simula un correo
-// ya registrado y user es la fila que devuelve FindByEmail y modifica
-// SetPassword.
+// ya registrado y user es la fila que devuelve FindByEmail y modifican
+// SetPassword y SetMainCurrency.
 type memUserRepository struct {
 	exists bool
 	saved  int
@@ -522,6 +529,14 @@ func (r *memUserRepository) SetPassword(ctx context.Context, id uuid.UUID, hash 
 	}
 	u.PasswordHash = hash
 	u.MarkEmailVerified(verifiedAt)
+	return nil
+}
+func (r *memUserRepository) SetMainCurrency(ctx context.Context, id uuid.UUID, currency money.Currency) error {
+	u := r.user
+	if u == nil || u.ID != id || u.DeletedAt != nil {
+		return domain.ErrUserNotFound
+	}
+	u.MainCurrency = currency
 	return nil
 }
 func (r *memUserRepository) ExistsByEmail(ctx context.Context, email string) (bool, error) {

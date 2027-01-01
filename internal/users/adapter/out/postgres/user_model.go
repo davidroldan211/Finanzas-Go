@@ -3,6 +3,7 @@ package postgres
 import (
 	"time"
 
+	"finanzas-api/internal/shared/money"
 	"finanzas-api/internal/users/domain"
 
 	"github.com/google/uuid"
@@ -24,6 +25,8 @@ type userModel struct {
 	DeletedAt gorm.DeletedAt `gorm:"index"`
 	// EmailVerifiedAt mapea users.email_verified_at (migración 00004).
 	EmailVerifiedAt *time.Time
+	// MainCurrency mapea users.main_currency (migración 00008).
+	MainCurrency string
 }
 
 func (userModel) TableName() string { return "users" }
@@ -49,6 +52,7 @@ func toDomain(m *userModel) *domain.User {
 		DeletedAt:    deletedAt,
 
 		EmailVerifiedAt: m.EmailVerifiedAt,
+		MainCurrency:    money.Currency(m.MainCurrency),
 	}
 }
 
@@ -68,6 +72,7 @@ func toModel(u *domain.User) *userModel {
 		UpdatedAt: u.UpdatedAt,
 
 		EmailVerifiedAt: u.EmailVerifiedAt,
+		MainCurrency:    string(u.MainCurrency),
 	}
 	if u.DeletedAt != nil {
 		m.DeletedAt = gorm.DeletedAt{Time: *u.DeletedAt, Valid: true}

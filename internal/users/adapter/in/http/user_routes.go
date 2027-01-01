@@ -32,6 +32,12 @@ func SetupUserRoutes(router *gin.Engine, userHandler *UserHandler, authMiddlewar
 		// POST /api/v1/users/:id/email-change/confirm - Solo el propio usuario
 		userRoutes.POST("/:id/email-change/confirm", authMiddleware("user", "admin"), userHandler.ConfirmEmailChange)
 
+		// GET /api/v1/users/:id/preferences - El propio usuario o un admin
+		userRoutes.GET("/:id/preferences", authMiddleware("user", "admin"), userHandler.GetPreferences)
+
+		// PUT /api/v1/users/:id/preferences - Solo el propio usuario; lo decide application
+		userRoutes.PUT("/:id/preferences", authMiddleware("user", "admin"), userHandler.UpdatePreferences)
+
 		// DELETE /api/v1/users/:id - Eliminar usuario (solo admin)
 		userRoutes.DELETE("/:id", authMiddleware("admin"), userHandler.DeleteUser)
 	}

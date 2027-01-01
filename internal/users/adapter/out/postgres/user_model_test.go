@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"finanzas-api/internal/shared/money"
 	"finanzas-api/internal/users/domain"
 
 	"github.com/google/uuid"
@@ -112,5 +113,15 @@ func TestEmailVerifiedAt_NilStaysNil(t *testing.T) {
 	}
 	if toModel(u).EmailVerifiedAt != nil {
 		t.Fatal("expected nil EmailVerifiedAt after toModel")
+	}
+}
+
+func TestMainCurrency_RoundTrip(t *testing.T) {
+	u := toDomain(&userModel{ID: uuid.New(), Email: "a@b.com", MainCurrency: "USD"})
+	if u.MainCurrency != money.USD {
+		t.Fatalf("expected MainCurrency %q in domain, got %q", money.USD, u.MainCurrency)
+	}
+	if got := toModel(u).MainCurrency; got != "USD" {
+		t.Fatalf("expected MainCurrency USD back in model, got %q", got)
 	}
 }
