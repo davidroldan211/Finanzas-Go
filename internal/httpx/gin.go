@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/validator/v10"
 )
 
@@ -52,6 +54,25 @@ func AbortWith(c *gin.Context, app *AppError) {
 	Abort(c, app)
 }
 
+// El validador de Gin nombra los campos como en el JSON: el cliente tiene que
+// reconocer los suyos en el mapa fields de un 422. Va en init porque el
+// validador guarda los nombres de cada struct la primera vez que lo ve.
+func init() {
+	if v, ok := binding.Validator.Engine().(*validator.Validate); ok {
+		v.RegisterTagNameFunc(jsonFieldName)
+	}
+}
+
+// jsonFieldName devuelve el nombre del tag json. Vacío significa "sin nombre
+// propio", y el validador usa entonces el del struct.
+func jsonFieldName(f reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	if name == "-" {
+		return ""
+	}
+	return name
+}
+
 // BindJSON hace ShouldBindJSON sobre dst y, si falla, aborta la petición con
 // la respuesta apropiada: 422 con el mapa de campos si el fallo es de
 // validación, o 400 si el cuerpo no es JSON válido. Devuelve false cuando ya
@@ -76,8 +97,7 @@ func BindJSON(c *gin.Context, dst any) bool {
 func fieldErrors(ve validator.ValidationErrors) map[string]string {
 	fields := make(map[string]string, len(ve))
 	for _, fe := range ve {
-		field := strings.ToLower(fe.Field())
-		fields[field] = fmt.Sprintf("no cumple la regla '%s'", fe.Tag())
+		fields[fe.Field()] = fmt.Sprintf("no cumple la regla '%s'", fe.Tag())
 	}
 	return fields
 }
