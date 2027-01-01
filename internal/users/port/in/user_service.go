@@ -55,6 +55,15 @@ type UserService interface {
 	// domain.ErrInvalidResetCode; devuelve *domain.ValidationError si los
 	// datos no cumplen.
 	ResetPassword(ctx context.Context, cmd ResetPasswordCommand) error
+	// GetPreferences devuelve las preferencias de userID (SPEC 07). Las
+	// puede pedir el propio usuario o un admin; cualquier otro recibe
+	// domain.ErrUserNotFound.
+	GetPreferences(ctx context.Context, actor Actor, userID uuid.UUID) (domain.Preferences, error)
+	// UpdatePreferences cambia las preferencias y devuelve las nuevas
+	// (SPEC 07). Solo el propio usuario: un admin sobre otro recibe
+	// domain.ErrNotOwner y cualquier otro domain.ErrUserNotFound. Devuelve
+	// *domain.ValidationError si la moneda no es admitida.
+	UpdatePreferences(ctx context.Context, actor Actor, cmd UpdatePreferencesCommand) (domain.Preferences, error)
 }
 
 // Actor es quien ejecuta la operación, tomado de un token ya verificado
@@ -134,6 +143,13 @@ type ResetPasswordCommand struct {
 	Code        string
 	NewPassword string
 	ClientIP    string // solo para contar intentos (SPEC 05)
+}
+
+// UpdatePreferencesCommand transporta las preferencias nuevas de un
+// usuario. MainCurrency va como llegó; la valida el dominio.
+type UpdatePreferencesCommand struct {
+	UserID       uuid.UUID
+	MainCurrency string
 }
 
 // ListUsersQuery transporta los parámetros de paginación.

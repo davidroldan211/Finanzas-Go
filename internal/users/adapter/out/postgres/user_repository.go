@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"finanzas-api/internal/shared/money"
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/out"
 
@@ -63,16 +64,18 @@ func (r *userPostgresRepository) FindByEmail(ctx context.Context, email string) 
 	return toDomain(&m), nil
 }
 
-// Update escribe todas las columnas menos email, email_verified_at y
-// password: si alguien confirmó un cambio de correo después de que se leyó
+// Update escribe todas las columnas menos email, email_verified_at,
+// password y main_currency: si alguien confirmó un cambio de correo después de que se leyó
 // este usuario, guardarlo no restaura el correo anterior (SPEC 03, C3), y un
 // PUT que lo leyó antes de recuperar la contraseña no restaura la anterior
 // (SPEC 06, C8) ni deja sin verificar un correo que se confirmó entre la
-// lectura y la escritura. Select explícito impide además que Save inserte una fila cuando no
-// encuentra a quién actualizar.
+// lectura y la escritura. Tampoco un PUT simultáneo a un cambio de
+// preferencias restaura la moneda anterior (SPEC 07, C4). Select explícito
+// impide además que Save inserte una fila cuando no encuentra a quién
+// actualizar.
 func (r *userPostgresRepository) Update(ctx context.Context, user *domain.User) error {
 	m := toModel(user)
-	res := r.db.WithContext(ctx).Select("*").Omit("Email", "EmailVerifiedAt", "Password").Save(m)
+	res := r.db.WithContext(ctx).Select("*").Omit("Email", "EmailVerifiedAt", "Password", "MainCurrency").Save(m)
 	if res.Error != nil {
 		return fmt.Errorf("users: update: %w", res.Error)
 	}
@@ -132,6 +135,21 @@ func (r *userPostgresRepository) SetPassword(ctx context.Context, id uuid.UUID, 
 		})
 	if res.Error != nil {
 		return fmt.Errorf("users: set password: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrUserNotFound
+	}
+	return nil
+}
+
+// SetMainCurrency escribe solo la moneda principal (SPEC 07). GORM agrega la
+// condición deleted_at IS NULL y actualiza updated_at.
+func (r *userPostgresRepository) SetMainCurrency(ctx context.Context, id uuid.UUID, currency money.Currency) error {
+	res := r.db.WithContext(ctx).Model(&userModel{}).
+		Where("id = ?", id).
+		Updates(map[string]any{"main_currency": string(currency)})
+	if res.Error != nil {
+		return fmt.Errorf("users: set main currency: %w", res.Error)
 	}
 	if res.RowsAffected == 0 {
 		return domain.ErrUserNotFound

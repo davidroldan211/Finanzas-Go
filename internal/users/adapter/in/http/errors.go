@@ -24,6 +24,8 @@ func toAppError(err error) *httpx.AppError {
 		return httpx.NotFound("Usuario no encontrado.").WithErr(err)
 	case errors.Is(err, domain.ErrForbidden):
 		return httpx.Forbidden("Solo un administrador puede cambiar el rol o el estado de una cuenta.").WithErr(err)
+	case errors.Is(err, domain.ErrNotOwner):
+		return httpx.Forbidden("Solo el propio usuario puede cambiar sus preferencias.").WithErr(err)
 	case errors.Is(err, domain.ErrInvalidPassword):
 		// 403 y no 401: el cliente lo distingue de una sesión vencida.
 		return httpx.New(nethttp.StatusForbidden, "invalid_password", "La contraseña actual no es correcta.").WithErr(err)

@@ -19,7 +19,7 @@
 | Datos de identificación | Correo, nombre, apellido | Confidencial | El correo identifica al usuario y sirve para recuperar el acceso. |
 | Datos financieros | Cuentas, saldos, movimientos, montos, patrimonio | Confidencial | Revelan nivel de ingresos, hábitos y deudas. |
 | Texto libre | Descripciones y notas de movimientos, nombres de categorías y cuentas | Confidencial, posiblemente **sensible** | El usuario puede escribir cosas como "cita psiquiatra", "diezmo" o "abogado divorcio", que revelan salud, religión o vida privada. Se trata como dato sensible. |
-| Preferencias | Moneda principal, zona horaria | Confidencial | Bajo impacto, pero personal. |
+| Preferencias | Moneda principal, zona horaria | Confidencial | Bajo impacto, pero personal. Excepción al nivel Confidencial: un administrador puede ver la moneda principal para dar soporte, pero no cambiarla (SPEC 07). |
 | Eventos de seguridad | Intentos de inicio de sesión, cambios de contraseña | Interno | Contienen IP y correo: se minimizan y tienen retención limitada. |
 | Métricas agregadas | Número de usuarios, movimientos por día | Interno | Sin datos individuales. |
 | Tasas de cambio | COP/USD por fecha | Público | — |

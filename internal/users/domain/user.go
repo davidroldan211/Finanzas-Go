@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"finanzas-api/internal/shared/money"
+
 	"github.com/google/uuid"
 )
 
@@ -30,6 +32,9 @@ type User struct {
 	// EmailVerifiedAt es nil mientras el correo no se haya confirmado.
 	// NewUser siempre lo deja en nil; solo la confirmación (HU-02) lo llena.
 	EmailVerifiedAt *time.Time
+	// MainCurrency es la moneda en la que el usuario ve sus totales
+	// (SPEC 07). NewUser la deja en money.DefaultCurrency.
+	MainCurrency money.Currency
 }
 
 // NewUser construye un User validando las invariantes de negocio.
@@ -54,6 +59,7 @@ func NewUser(email, firstName, lastName, passwordHash, role string) (*User, erro
 		PasswordHash: passwordHash,
 		Role:         role,
 		IsActive:     true,
+		MainCurrency: money.DefaultCurrency,
 	}, nil
 }
 

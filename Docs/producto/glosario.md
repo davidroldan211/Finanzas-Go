@@ -27,7 +27,7 @@ La columna **En la interfaz** indica cómo se le muestra al usuario cuando el t�
 
 | Término | Definición | En la interfaz |
 |---|---|---|
-| **Moneda** | Unidad monetaria identificada por su código ISO 4217 (COP, USD, EUR). | — |
+| **Moneda** | Unidad monetaria identificada por su código ISO 4217. Por ahora se admiten COP, USD y EUR. | — |
 | **Moneda principal** | Moneda que el usuario elige para ver totales consolidados. Por defecto, COP. | "Mi moneda" |
 | **Monto** | Cantidad de dinero en una moneda específica. Un monto sin moneda no existe. | — |
 | **Tasa de cambio** | Cuántas unidades de la moneda principal equivalen a una unidad de otra moneda en una fecha dada. La app toma una tasa diaria de una fuente pública y el usuario puede ajustarla. Solo se usa para consolidar; nunca cambia los montos registrados. | — |

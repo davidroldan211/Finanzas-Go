@@ -12,6 +12,9 @@ var (
 	// ErrForbidden indica que quien ejecuta la operación no tiene permiso
 	// para el cambio pedido (p.ej. un usuario que intenta cambiar su rol).
 	ErrForbidden = errors.New("forbidden")
+	// ErrNotOwner indica que el actor puede ver el recurso, pero solo su
+	// dueño puede cambiarlo (SPEC 07).
+	ErrNotOwner = errors.New("only the owner can change this resource")
 	// ErrInvalidPassword indica que la contraseña actual no es correcta al
 	// pedir un cambio de correo (SPEC 03).
 	ErrInvalidPassword = errors.New("invalid current password")
