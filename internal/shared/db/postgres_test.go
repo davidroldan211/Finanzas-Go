@@ -9,12 +9,14 @@ import (
 	"testing"
 
 	"finanzas-api/config"
+
+	"github.com/google/uuid"
 )
 
 // En development se registra a dónde se conecta, nunca la contraseña: ni en
 // el log, ni en la salida estándar, ni en el error de conexión.
 func TestNewPostgresDB_DoesNotExposePassword(t *testing.T) {
-	const password = "clave-solo-de-prueba"
+	password := uuid.NewString() // aleatoria: ningún secreto en el código
 
 	var logs bytes.Buffer
 	prevLog, prevStdout := log.Writer(), os.Stdout
