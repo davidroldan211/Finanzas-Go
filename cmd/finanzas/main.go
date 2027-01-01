@@ -63,6 +63,11 @@ func main() {
 	}
 
 	hasher := security.NewBcryptHasher(bcrypt.DefaultCost)
+	// Hash ficticio del login: sale del mismo hasher para compartir su costo.
+	dummyHash, err := hasher.Hash(uuid.NewString())
+	if err != nil {
+		log.Fatalf("Error generando el hash ficticio del login: %v", err)
+	}
 	tokens := security.NewHMACTokenProvider(config.JWT.Secret, config.JWT.Expires)
 
 	codes, err := security.NewHMACCodeGenerator(config.Verification.CodeKey)
@@ -90,7 +95,7 @@ func main() {
 		}))
 	userModule = users.NewModule(db, hasher, verifyModule.Service,
 		hasher, emailChangeAdapter{verification: verifyModule.Service}, mailer)
-	authModule := auth.NewModule(db, hasher, tokens)
+	authModule := auth.NewModule(db, hasher, dummyHash, tokens)
 
 	authModule.RegisterRoutes(r)
 	userModule.RegisterRoutes(r, authModule.Guard())

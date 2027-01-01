@@ -22,10 +22,11 @@ type Module struct {
 // NewModule construye el módulo. verifier y tokens son puertos de salida
 // compartidos (satisfechos hoy por *security.BcryptHasher y
 // *security.HMACTokenProvider, construidos una sola vez en main). auth ya
-// no importa config: el secreto y el TTL viven dentro de tokens.
-func NewModule(db *gorm.DB, verifier out.PasswordVerifier, tokens out.TokenProvider) *Module {
+// no importa config: el secreto y el TTL viven dentro de tokens. dummyHash
+// es el hash ficticio que usa el login (ver application.NewAuthService).
+func NewModule(db *gorm.DB, verifier out.PasswordVerifier, dummyHash string, tokens out.TokenProvider) *Module {
 	finder := postgres.NewUserCredentialsRepository(db)
-	svc := application.NewAuthService(finder, verifier, tokens)
+	svc := application.NewAuthService(finder, verifier, dummyHash, tokens)
 
 	return &Module{
 		Service: svc,

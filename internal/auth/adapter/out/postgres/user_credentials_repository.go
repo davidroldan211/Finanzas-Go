@@ -29,7 +29,7 @@ func (r *userCredentialsRepository) FindByEmail(ctx context.Context, email strin
 		First(&m).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, domain.ErrInvalidCredentials
+			return nil, domain.ErrUserNotFound
 		}
 		return nil, fmt.Errorf("auth: find credentials by email: %w", err)
 	}
