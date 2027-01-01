@@ -11,12 +11,16 @@ import (
 const (
 	// PurposeEmailVerification es el propósito de un código que confirma
 	// el correo de un usuario nuevo. La columna purpose permite reutilizar
-	// la tabla para otros códigos (p. ej. recuperar la contraseña).
+	// la tabla para otros códigos.
 	PurposeEmailVerification = "email_verification"
 	// PurposeEmailChange es el propósito de un código que demuestra que un
 	// correo pendiente es del usuario (SPEC 03). Verification.Email guarda
 	// ese correo pendiente, no el que el usuario tiene hoy.
 	PurposeEmailChange = "email_change"
+	// PurposePasswordReset es el propósito de un código que permite poner
+	// una contraseña nueva a quien olvidó la suya (SPEC 06).
+	// Verification.Email guarda el correo al que se envió.
+	PurposePasswordReset = "password_reset"
 	// CodeDigits es el largo del código: "000000"–"999999".
 	CodeDigits = 6
 	// CodeTTL es cuánto vive un código desde que se genera.
@@ -49,8 +53,8 @@ type Verification struct {
 }
 
 // NewVerification crea el código de un usuario para un propósito
-// (PurposeEmailVerification o PurposeEmailChange), vigente desde now. La
-// política es la misma para todos los propósitos.
+// (PurposeEmailVerification, PurposeEmailChange o PurposePasswordReset),
+// vigente desde now. La política es la misma para todos los propósitos.
 func NewVerification(userID uuid.UUID, email, purpose, codeHash string, now time.Time) *Verification {
 	v := &Verification{
 		UserID:  userID,

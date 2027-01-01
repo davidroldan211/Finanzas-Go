@@ -128,6 +128,16 @@ func ParseNewEmail(raw, current string) (string, error) {
 	return email, nil
 }
 
+// ParseEmail normaliza y valida un correo, con las mismas reglas del
+// registro. Los errores van en el campo email.
+func ParseEmail(raw string) (string, error) {
+	email := normalizeEmail(raw)
+	if msg := emailError(email); msg != "" {
+		return "", &ValidationError{Fields: map[string]string{"email": msg}}
+	}
+	return email, nil
+}
+
 // emailError describe por qué un correo ya normalizado no es válido, o
 // devuelve "" si lo es.
 func emailError(email string) string {

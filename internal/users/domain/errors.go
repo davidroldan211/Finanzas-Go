@@ -22,6 +22,13 @@ var (
 	// correo. Cubre cualquier problema con el código y también un correo que
 	// otro usuario ocupó entretanto: no se distinguen (A5).
 	ErrInvalidEmailCode = errors.New("invalid email change code")
+	// ErrInvalidResetCode es la única falla de código o de usuario al
+	// recuperar la contraseña (SPEC 06): no se distinguen (A5).
+	ErrInvalidResetCode = errors.New("invalid password reset code")
+	// ErrPasswordResetTooSoon indica que todavía no pasó la espera mínima
+	// entre dos códigos de recuperación. Es interno: nunca llega al cliente,
+	// porque revelaría que el correo existe.
+	ErrPasswordResetTooSoon = errors.New("password reset requested too soon")
 )
 
 // ValidationError agrupa errores de campo. Los adaptadores de entrada la

@@ -85,11 +85,12 @@ func (p *changePorts) Take(ctx context.Context, keys ...attempts.Key) error {
 	return p.takeErr
 }
 func (p *changePorts) GiveBack(ctx context.Context, keys ...attempts.Key) error { return nil }
+func (p *changePorts) Reset(ctx context.Context, key attempts.Key) error        { return nil }
 
 // post envía la petición como userID con role; userID vacío simula que el
 // guard no dejó identidad.
 func (p *changePorts) post(path, body, userID, role string) (int, string) {
-	svc := application.NewUserService(p, fakeHasher{}, noopStarter{}, p, p, p, p, p)
+	svc := application.NewUserService(p, fakeHasher{}, noopStarter{}, p, p, p, nil, nil, p, p)
 	r := gin.New()
 	SetupUserRoutes(r, NewUserHandler(svc), func(roles ...string) gin.HandlerFunc {
 		return func(c *gin.Context) {

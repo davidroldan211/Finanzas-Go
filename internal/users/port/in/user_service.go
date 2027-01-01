@@ -11,8 +11,9 @@ import (
 // UserService es el puerto de entrada del módulo users: lo que la
 // aplicación ofrece a sus adaptadores de entrada (p.ej. adapter/in/http).
 //
-// Create, RequestEmailChange y ConfirmEmailChange devuelven
-// *attempts.LimitError al llegar a un tope de intentos (SPEC 05).
+// Create, RequestEmailChange, ConfirmEmailChange, RequestPasswordReset y
+// ResetPassword devuelven *attempts.LimitError al llegar a un tope de
+// intentos (SPEC 05).
 type UserService interface {
 	// Create es el registro público: siempre crea un usuario con rol user.
 	// Devuelve nil tanto si creó el usuario como si el correo ya existía:
@@ -42,6 +43,18 @@ type UserService interface {
 	// ConfirmEmailChange cambia el correo si el código es válido, cierra las
 	// demás sesiones del usuario y avisa al correo anterior. Solo el propio usuario puede confirmarlo.
 	ConfirmEmailChange(ctx context.Context, actor Actor, cmd ConfirmEmailChangeCommand) error
+	// RequestPasswordReset envía un código para recuperar la contraseña
+	// (SPEC 06). Es público y no recibe Actor: la persona no puede iniciar
+	// sesión. Devuelve nil también si el correo es desconocido, su usuario
+	// está inactivo o todavía no pasó la espera entre códigos, sin enviar
+	// nada: el llamador no puede distinguirlos (A5).
+	RequestPasswordReset(ctx context.Context, cmd RequestPasswordResetCommand) error
+	// ResetPassword pone una contraseña nueva con el código recibido,
+	// cierra todas las sesiones del usuario y le avisa por correo (SPEC 06).
+	// Es público y no recibe Actor. Toda falla de código o de usuario es
+	// domain.ErrInvalidResetCode; devuelve *domain.ValidationError si los
+	// datos no cumplen.
+	ResetPassword(ctx context.Context, cmd ResetPasswordCommand) error
 }
 
 // Actor es quien ejecuta la operación, tomado de un token ya verificado
@@ -104,6 +117,23 @@ type ConfirmEmailChangeCommand struct {
 	UserID   uuid.UUID
 	Code     string
 	ClientIP string // solo para contar intentos (SPEC 05)
+}
+
+// RequestPasswordResetCommand transporta el pedido de un código para
+// recuperar la contraseña.
+type RequestPasswordResetCommand struct {
+	Email    string
+	ClientIP string // solo para contar intentos (SPEC 05)
+}
+
+// ResetPasswordCommand transporta la contraseña nueva y el código que la
+// autoriza. NewPassword va en texto plano hasta que out.PasswordHasher la
+// hashea; nunca se guarda ni se registra.
+type ResetPasswordCommand struct {
+	Email       string
+	Code        string
+	NewPassword string
+	ClientIP    string // solo para contar intentos (SPEC 05)
 }
 
 // ListUsersQuery transporta los parámetros de paginación.

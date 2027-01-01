@@ -105,8 +105,9 @@ func TestChangeEmail_TranslatesErrors(t *testing.T) {
 }
 
 // Guardar un usuario leído antes de un cambio de correo no restaura el
-// correo anterior (C3).
-func TestUpdate_NeverWritesEmail(t *testing.T) {
+// correo anterior (C3), ni la contraseña anterior si se leyó antes de
+// recuperarla (SPEC 06, C8).
+func TestUpdate_NeverWritesEmailNorPassword(t *testing.T) {
 	conn := &fakeConn{rows: 1}
 	u := &domain.User{ID: uuid.New(), Email: "anterior@ejemplo.co", FirstName: "Ana", LastName: "Pérez", Role: domain.RoleUser}
 
@@ -121,8 +122,11 @@ func TestUpdate_NeverWritesEmail(t *testing.T) {
 	if strings.Contains(set, `"email"=`) {
 		t.Fatalf("Update must not write the email column: %q", set)
 	}
+	if strings.Contains(set, `"password"=`) {
+		t.Fatalf("Update must not write the password column: %q", set)
+	}
 	// Los valores cero también se guardan: is_active=false desactiva.
-	for _, col := range []string{"first_name", "last_name", "role", "is_active", "password", "email_verified_at"} {
+	for _, col := range []string{"first_name", "last_name", "role", "is_active", "email_verified_at"} {
 		if !strings.Contains(set, `"`+col+`"=`) {
 			t.Fatalf("expected %s in %q", col, set)
 		}

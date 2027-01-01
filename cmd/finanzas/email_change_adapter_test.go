@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// stubVerification solo implementa los dos métodos que usa el adaptador.
+// stubVerification solo implementa los métodos que usan los adaptadores.
 type stubVerification struct {
 	verificationin.VerificationService
 	err error
@@ -22,6 +22,25 @@ type stubVerification struct {
 	email   string
 	deliver bool
 	code    string
+	codeID  uuid.UUID
+}
+
+func (s *stubVerification) StartPasswordReset(ctx context.Context, userID uuid.UUID, email string) error {
+	s.userID, s.email = userID, email
+	return s.err
+}
+
+func (s *stubVerification) CheckPasswordReset(ctx context.Context, userID uuid.UUID, email, code string) (uuid.UUID, error) {
+	s.userID, s.email, s.code = userID, email, code
+	if s.err != nil {
+		return uuid.Nil, s.err
+	}
+	return s.codeID, nil
+}
+
+func (s *stubVerification) SpendCode(ctx context.Context, codeID uuid.UUID) error {
+	s.codeID = codeID
+	return s.err
 }
 
 func (s *stubVerification) StartEmailChange(ctx context.Context, userID uuid.UUID, newEmail string, deliver bool) error {

@@ -29,6 +29,9 @@ type world struct {
 	upserted     *domain.Verification
 	incrementErr error
 	markUsedErr  error
+	findErr      error
+	upsertErr    error
+	sendErr      error
 
 	sentTo, sentCode string
 	sendCount        int
@@ -47,6 +50,9 @@ type fakeRepo struct{ w *world }
 
 func (r fakeRepo) FindByUser(ctx context.Context, userID uuid.UUID, purpose string) (*domain.Verification, error) {
 	r.w.log("find-verification")
+	if r.w.findErr != nil {
+		return nil, r.w.findErr
+	}
 	if r.w.verification == nil || r.w.verification.Purpose != purpose {
 		return nil, domain.ErrVerificationNotFound
 	}
@@ -55,6 +61,9 @@ func (r fakeRepo) FindByUser(ctx context.Context, userID uuid.UUID, purpose stri
 }
 func (r fakeRepo) Upsert(ctx context.Context, v *domain.Verification) error {
 	r.w.log("upsert")
+	if r.w.upsertErr != nil {
+		return r.w.upsertErr
+	}
 	cp := *v
 	r.w.upserted = &cp
 	return nil
@@ -69,7 +78,17 @@ func (r fakeRepo) IncrementAttempts(ctx context.Context, id uuid.UUID) (int, err
 }
 func (r fakeRepo) MarkUsed(ctx context.Context, id uuid.UUID, at time.Time) error {
 	r.w.log("mark-used")
-	return r.w.markUsedErr
+	if r.w.markUsedErr != nil {
+		return r.w.markUsedErr
+	}
+	// Como el repositorio real: solo se marca un código que existe y que
+	// nadie usó.
+	v := r.w.verification
+	if v == nil || v.ID != id || v.UsedAt != nil {
+		return domain.ErrCodeAlreadyUsed
+	}
+	v.UsedAt = &at
+	return nil
 }
 
 type fakeLookup struct{ w *world }
@@ -102,10 +121,16 @@ func (c fakeCodes) Matches(userID uuid.UUID, code, hash string) bool {
 type fakeSender struct{ w *world }
 
 func (s fakeSender) SendVerificationCode(ctx context.Context, to, code string) error {
-	s.w.log("send")
+	return s.record("send", to, code)
+}
+func (s fakeSender) SendPasswordResetCode(ctx context.Context, to, code string) error {
+	return s.record("send-reset", to, code)
+}
+func (s fakeSender) record(call, to, code string) error {
+	s.w.log(call)
 	s.w.sentTo, s.w.sentCode = to, code
 	s.w.sendCount++
-	return nil
+	return s.w.sendErr
 }
 
 type fakeConfirmer struct{ w *world }

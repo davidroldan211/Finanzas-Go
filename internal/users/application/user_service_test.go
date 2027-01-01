@@ -25,6 +25,7 @@ type stubUserRepository struct {
 	listFunc          func(ctx context.Context, limit, offset int) ([]*domain.User, error)
 	existsByEmailFunc func(ctx context.Context, email string) (bool, error)
 	changeEmailFunc   func(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error
+	setPasswordFunc   func(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error
 
 	saveCalled          bool
 	existsByEmailCalled bool
@@ -76,6 +77,13 @@ func (s *stubUserRepository) List(ctx context.Context, limit, offset int) ([]*do
 func (s *stubUserRepository) ChangeEmail(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error {
 	if s.changeEmailFunc != nil {
 		return s.changeEmailFunc(ctx, id, email, verifiedAt)
+	}
+	return nil
+}
+
+func (s *stubUserRepository) SetPassword(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error {
+	if s.setPasswordFunc != nil {
+		return s.setPasswordFunc(ctx, id, hash, verifiedAt)
 	}
 	return nil
 }
@@ -136,7 +144,7 @@ func (r *stubRevoker) RevokeOthers(ctx context.Context, userID, keepSessionID uu
 // newTestService arma el servicio sin los puertos del cambio de correo:
 // esos casos de uso se prueban en email_change_test.go.
 func newTestService(repo out.UserRepository, hasher out.PasswordHasher, starter out.EmailVerificationStarter) in.UserService {
-	return NewUserService(repo, hasher, starter, nil, nil, nil, &stubRevoker{}, &stubLimiter{})
+	return NewUserService(repo, hasher, starter, nil, nil, nil, nil, nil, &stubRevoker{}, &stubLimiter{})
 }
 
 func TestCreate_HashesPassword_NeverStoresPlainText(t *testing.T) {

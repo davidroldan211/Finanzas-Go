@@ -56,6 +56,12 @@ func (s *stubUserService) RequestEmailChange(ctx context.Context, actor in.Actor
 func (s *stubUserService) ConfirmEmailChange(ctx context.Context, actor in.Actor, cmd in.ConfirmEmailChangeCommand) error {
 	return nil
 }
+func (s *stubUserService) RequestPasswordReset(ctx context.Context, cmd in.RequestPasswordResetCommand) error {
+	return nil
+}
+func (s *stubUserService) ResetPassword(ctx context.Context, cmd in.ResetPasswordCommand) error {
+	return nil
+}
 func (s *stubUserService) List(ctx context.Context, q in.ListUsersQuery) ([]*domain.User, error) {
 	return s.listFunc(ctx, q)
 }
@@ -141,7 +147,7 @@ func TestCreateUser_ValidationError_PopulatesFields(t *testing.T) {
 func TestCreateUser_ExistingEmail_SameResponseAsNewEmail(t *testing.T) {
 	register := func(existing bool) (int, string, *memUserRepository) {
 		repo := &memUserRepository{exists: existing}
-		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil, noopLimiter{}))
+		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil, nil, nil, noopLimiter{}))
 		c, w := newTestContext("POST", "/users", `{"email":"a@b.com","first_name":"Ana","last_name":"Pérez","password":"rio-cometa-azul"}`)
 		h.CreateUser(c)
 		return w.Code, w.Body.String(), repo
@@ -446,7 +452,7 @@ func TestCreateUser_DomainRulesReachTheResponse(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &memUserRepository{}
-			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil, noopLimiter{}))
+			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil, nil, nil, noopLimiter{}))
 			c, w := newTestContext("POST", "/users", tc.body)
 
 			h.CreateUser(c)
@@ -475,10 +481,13 @@ func TestCreateUser_DomainRulesReachTheResponse(t *testing.T) {
 // --- Dobles para probar el handler con el servicio real (SPEC 01) ---
 
 // memUserRepository implementa out.UserRepository en memoria: solo lo que
-// usa el registro. exists simula un correo ya registrado.
+// usa el registro y la recuperación de contraseña. exists simula un correo
+// ya registrado y user es la fila que devuelve FindByEmail y modifica
+// SetPassword.
 type memUserRepository struct {
 	exists bool
 	saved  int
+	user   *domain.User
 }
 
 func (r *memUserRepository) Save(ctx context.Context, u *domain.User) error {
@@ -490,13 +499,26 @@ func (r *memUserRepository) FindByID(ctx context.Context, id uuid.UUID) (*domain
 	return nil, domain.ErrUserNotFound
 }
 func (r *memUserRepository) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
-	return nil, domain.ErrUserNotFound
+	if r.user == nil || r.user.Email != email {
+		return nil, domain.ErrUserNotFound
+	}
+	u := *r.user
+	return &u, nil
 }
 func (r *memUserRepository) Delete(ctx context.Context, id uuid.UUID) error { return nil }
 func (r *memUserRepository) List(ctx context.Context, limit, offset int) ([]*domain.User, error) {
 	return nil, nil
 }
 func (r *memUserRepository) ChangeEmail(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error {
+	return nil
+}
+func (r *memUserRepository) SetPassword(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error {
+	u := r.user
+	if u == nil || u.ID != id || !u.IsActive || u.DeletedAt != nil {
+		return domain.ErrUserNotFound
+	}
+	u.PasswordHash = hash
+	u.MarkEmailVerified(verifiedAt)
 	return nil
 }
 func (r *memUserRepository) ExistsByEmail(ctx context.Context, email string) (bool, error) {
@@ -541,6 +563,7 @@ type noopLimiter struct{}
 
 func (noopLimiter) Take(ctx context.Context, keys ...attempts.Key) error     { return nil }
 func (noopLimiter) GiveBack(ctx context.Context, keys ...attempts.Key) error { return nil }
+func (noopLimiter) Reset(ctx context.Context, key attempts.Key) error        { return nil }
 
 // --- SPEC 05 ---
 

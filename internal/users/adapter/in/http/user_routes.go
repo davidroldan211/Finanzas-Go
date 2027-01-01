@@ -6,6 +6,11 @@ import (
 
 // SetupUserRoutes configura las rutas para el módulo de usuarios
 func SetupUserRoutes(router *gin.Engine, userHandler *UserHandler, authMiddleware func(...string) gin.HandlerFunc) {
+	// Recuperar la contraseña (SPEC 06): públicas, porque quien la olvidó no
+	// puede iniciar sesión.
+	router.POST("/api/v1/password-reset", userHandler.RequestPasswordReset)
+	router.POST("/api/v1/password-reset/confirm", userHandler.ResetPassword)
+
 	// Grupo de rutas para usuarios
 	userRoutes := router.Group("/api/v1/users")
 	{

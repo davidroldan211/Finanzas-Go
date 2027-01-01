@@ -70,6 +70,9 @@ func (s sender) SendVerificationCode(ctx context.Context, to, code string) error
 	s.s.sends++
 	return nil
 }
+func (s sender) SendPasswordResetCode(ctx context.Context, to, code string) error {
+	return s.SendVerificationCode(ctx, to, code)
+}
 
 type confirmer struct{}
 

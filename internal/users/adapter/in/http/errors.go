@@ -29,7 +29,7 @@ func toAppError(err error) *httpx.AppError {
 		return httpx.New(nethttp.StatusForbidden, "invalid_password", "La contraseña actual no es correcta.").WithErr(err)
 	case errors.Is(err, domain.ErrEmailChangeTooSoon):
 		return httpx.TooManyRequests("Espera un minuto antes de pedir otro código.").WithErr(err)
-	case errors.Is(err, domain.ErrInvalidEmailCode):
+	case errors.Is(err, domain.ErrInvalidEmailCode), errors.Is(err, domain.ErrInvalidResetCode):
 		return httpx.New(nethttp.StatusBadRequest, "invalid_code", "El código no es válido o ya venció. Pide uno nuevo.").WithErr(err)
 	case errors.Is(err, domain.ErrInvalidUserID):
 		return httpx.BadRequest("ID de usuario inválido.").WithErr(err)

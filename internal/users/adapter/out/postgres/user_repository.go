@@ -63,13 +63,15 @@ func (r *userPostgresRepository) FindByEmail(ctx context.Context, email string) 
 	return toDomain(&m), nil
 }
 
-// Update escribe todas las columnas menos email: si alguien confirmó un
-// cambio de correo después de que se leyó este usuario, guardarlo no
-// restaura el correo anterior (SPEC 03, C3). Select explícito impide además
-// que Save inserte una fila cuando no encuentra a quién actualizar.
+// Update escribe todas las columnas menos email y password: si alguien
+// confirmó un cambio de correo después de que se leyó este usuario,
+// guardarlo no restaura el correo anterior (SPEC 03, C3), y un PUT que lo
+// leyó antes de recuperar la contraseña no restaura la anterior (SPEC 06,
+// C8). Select explícito impide además que Save inserte una fila cuando no
+// encuentra a quién actualizar.
 func (r *userPostgresRepository) Update(ctx context.Context, user *domain.User) error {
 	m := toModel(user)
-	res := r.db.WithContext(ctx).Select("*").Omit("Email").Save(m)
+	res := r.db.WithContext(ctx).Select("*").Omit("Email", "Password").Save(m)
 	if res.Error != nil {
 		return fmt.Errorf("users: update: %w", res.Error)
 	}
@@ -92,6 +94,26 @@ func (r *userPostgresRepository) ChangeEmail(ctx context.Context, id uuid.UUID, 
 			return domain.ErrEmailTaken
 		}
 		return fmt.Errorf("users: change email: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrUserNotFound
+	}
+	return nil
+}
+
+// SetPassword escribe en una sola sentencia, así el correo solo queda
+// verificado junto con el cambio de contraseña (SPEC 06, C9). COALESCE
+// conserva una fecha de verificación anterior. GORM agrega la condición
+// deleted_at IS NULL y actualiza updated_at.
+func (r *userPostgresRepository) SetPassword(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error {
+	res := r.db.WithContext(ctx).Model(&userModel{}).
+		Where("id = ? AND is_active = ?", id, true).
+		Updates(map[string]any{
+			"password":          hash,
+			"email_verified_at": gorm.Expr("COALESCE(email_verified_at, ?)", verifiedAt),
+		})
+	if res.Error != nil {
+		return fmt.Errorf("users: set password: %w", res.Error)
 	}
 	if res.RowsAffected == 0 {
 		return domain.ErrUserNotFound
