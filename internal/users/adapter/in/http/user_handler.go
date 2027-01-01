@@ -63,7 +63,11 @@ func (h *UserHandler) GetUser(c *gin.Context) {
 	c.JSON(nethttp.StatusOK, gin.H{"user": toUserResponse(user)})
 }
 
-// UpdateUser actualiza un usuario.
+// emailNotUpdatableMessage va en fields.email cuando PUT trae el correo.
+const emailNotUpdatableMessage = "el correo no se cambia aquí; usa /api/v1/users/:id/email-change"
+
+// UpdateUser actualiza un usuario. Rechaza cualquier petición que traiga
+// email, también la de un admin (SPEC 03, C3).
 func (h *UserHandler) UpdateUser(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -79,6 +83,11 @@ func (h *UserHandler) UpdateUser(c *gin.Context) {
 
 	var req UpdateUserRequest
 	if !httpx.BindJSON(c, &req) {
+		return
+	}
+
+	if req.Email != nil {
+		httpx.Abort(c, httpx.Validation(map[string]string{"email": emailNotUpdatableMessage}))
 		return
 	}
 

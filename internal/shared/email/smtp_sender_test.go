@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"mime"
 	"net"
 	"net/textproto"
 	"strings"
@@ -156,6 +157,60 @@ func TestSendVerificationCode_RejectsLineBreaksWithoutConnecting(t *testing.T) {
 				t.Fatalf("expected ErrHeaderInjection, got %v", err)
 			}
 		})
+	}
+}
+
+func TestSendEmailChangedNotice_DeliversFixedText(t *testing.T) {
+	srv := startFakeSMTP(t, false)
+	s := NewSMTPSender(SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "no-responder@ejemplo.co"})
+
+	if err := s.SendEmailChangedNotice(context.Background(), "ana@ejemplo.co"); err != nil {
+		t.Fatalf("SendEmailChangedNotice returned error: %v", err)
+	}
+	srv.wait(t)
+
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if !containsLine(srv.commands, "RCPT TO:<ana@ejemplo.co>") {
+		t.Fatalf("expected the notice to go to the previous address, got %v", srv.commands)
+	}
+	header, body, ok := strings.Cut(srv.data, "\r\n\r\n")
+	if !ok {
+		t.Fatalf("expected headers and body, got:\n%s", srv.data)
+	}
+	subject := ""
+	for _, line := range strings.Split(header, "\r\n") {
+		if v, found := strings.CutPrefix(line, "Subject: "); found {
+			subject = v
+		}
+	}
+	decoded, err := new(mime.WordDecoder).DecodeHeader(subject)
+	if err != nil || decoded != "El correo de tu usuario de Finanzas-Go cambió" {
+		t.Fatalf("unexpected subject %q (%v)", decoded, err)
+	}
+	const want = "El correo de tu usuario de Finanzas-Go cambió. Desde ahora se entra con el correo nuevo.\r\n\r\n" +
+		"Si no fuiste tú, alguien más tiene acceso a tu usuario.\r\n"
+	if body != want {
+		t.Fatalf("unexpected body:\n%q\nwant:\n%q", body, want)
+	}
+}
+
+func TestSendEmailChangedNotice_SameProtectionsAsCode(t *testing.T) {
+	local := SMTPConfig{Host: "127.0.0.1", Port: 1, From: "no-responder@ejemplo.co"}
+	err := NewSMTPSender(local).SendEmailChangedNotice(context.Background(), "ana@ejemplo.co\r\nBcc: otro@ejemplo.co")
+	if !errors.Is(err, ErrHeaderInjection) {
+		t.Fatalf("expected ErrHeaderInjection without connecting, got %v", err)
+	}
+
+	remote := SMTPConfig{Host: "smtp.ejemplo.co", Port: 25, From: "no-responder@ejemplo.co"}
+	if err := NewSMTPSender(remote).SendEmailChangedNotice(context.Background(), "ana@ejemplo.co"); !errors.Is(err, ErrPlaintextRemote) {
+		t.Fatalf("expected ErrPlaintextRemote, got %v", err)
+	}
+
+	srv := startFakeSMTP(t, false)
+	tls := SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "no-responder@ejemplo.co", RequireTLS: true}
+	if err := NewSMTPSender(tls).SendEmailChangedNotice(context.Background(), "ana@ejemplo.co"); !errors.Is(err, ErrSTARTTLSRequired) {
+		t.Fatalf("expected ErrSTARTTLSRequired, got %v", err)
 	}
 }
 

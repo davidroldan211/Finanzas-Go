@@ -11,6 +11,7 @@ import (
 
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
+	"finanzas-api/internal/users/port/out"
 
 	"github.com/google/uuid"
 )
@@ -23,6 +24,7 @@ type stubUserRepository struct {
 	deleteFunc        func(ctx context.Context, id uuid.UUID) error
 	listFunc          func(ctx context.Context, limit, offset int) ([]*domain.User, error)
 	existsByEmailFunc func(ctx context.Context, email string) (bool, error)
+	changeEmailFunc   func(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error
 
 	saveCalled          bool
 	existsByEmailCalled bool
@@ -71,6 +73,13 @@ func (s *stubUserRepository) List(ctx context.Context, limit, offset int) ([]*do
 	return nil, nil
 }
 
+func (s *stubUserRepository) ChangeEmail(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error {
+	if s.changeEmailFunc != nil {
+		return s.changeEmailFunc(ctx, id, email, verifiedAt)
+	}
+	return nil
+}
+
 func (s *stubUserRepository) ExistsByEmail(ctx context.Context, email string) (bool, error) {
 	s.existsByEmailCalled = true
 	if s.existsByEmailFunc != nil {
@@ -106,6 +115,12 @@ func (h *stubPasswordHasher) Hash(plain string) (string, error) {
 	return "hashed:" + plain, nil
 }
 
+// newTestService arma el servicio sin los puertos del cambio de correo:
+// esos casos de uso se prueban en email_change_test.go.
+func newTestService(repo out.UserRepository, hasher out.PasswordHasher, starter out.EmailVerificationStarter) in.UserService {
+	return NewUserService(repo, hasher, starter, nil, nil, nil)
+}
+
 func TestCreate_HashesPassword_NeverStoresPlainText(t *testing.T) {
 	var user *domain.User
 	repo := &stubUserRepository{saveFunc: func(ctx context.Context, u *domain.User) error {
@@ -113,7 +128,7 @@ func TestCreate_HashesPassword_NeverStoresPlainText(t *testing.T) {
 		return nil
 	}}
 	hasher := &stubPasswordHasher{}
-	svc := NewUserService(repo, hasher, &stubStarter{})
+	svc := newTestService(repo, hasher, &stubStarter{})
 
 	err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "a@b.com", FirstName: "Ana", LastName: "Pérez", Password: "plain-text-password",
@@ -137,7 +152,7 @@ func TestCreate_EmailAlreadyTaken_ReturnsNilWithoutSaving(t *testing.T) {
 	repo := &stubUserRepository{
 		existsByEmailFunc: func(ctx context.Context, email string) (bool, error) { return true, nil },
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "a@b.com", FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
@@ -153,7 +168,7 @@ func TestCreate_EmailAlreadyTaken_ReturnsNilWithoutSaving(t *testing.T) {
 
 func TestCreate_InvalidData_DoesNotCallRepository(t *testing.T) {
 	repo := &stubUserRepository{}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	err := svc.Create(context.Background(), in.CreateUserCommand{Email: "", FirstName: "", LastName: ""})
 
@@ -170,7 +185,7 @@ func TestCreate_HasherError_Propagates(t *testing.T) {
 	boom := errors.New("hasher exploded")
 	repo := &stubUserRepository{}
 	hasher := &stubPasswordHasher{hashFunc: func(string) (string, error) { return "", boom }}
-	svc := NewUserService(repo, hasher, &stubStarter{})
+	svc := newTestService(repo, hasher, &stubStarter{})
 
 	err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "a@b.com", FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
@@ -191,7 +206,7 @@ func TestGetByID_ZeroID_DoesNotTouchRepository(t *testing.T) {
 			return nil, nil
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	_, err := svc.GetByID(context.Background(), adminActor, uuid.Nil)
 	if !errors.Is(err, domain.ErrInvalidUserID) {
@@ -205,7 +220,7 @@ func TestGetByID_NotFound_Propagates(t *testing.T) {
 			return nil, domain.ErrUserNotFound
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	_, err := svc.GetByID(context.Background(), adminActor, uuid.New())
 	if !errors.Is(err, domain.ErrUserNotFound) {
@@ -213,41 +228,8 @@ func TestGetByID_NotFound_Propagates(t *testing.T) {
 	}
 }
 
-func TestUpdate_EmailChangedToTakenEmail(t *testing.T) {
-	existing := &domain.User{ID: uuid.New(), Email: "old@b.com", FirstName: "Ana", LastName: "Pérez", IsActive: true}
-	repo := &stubUserRepository{
-		findByIDFunc:      func(ctx context.Context, id uuid.UUID) (*domain.User, error) { return existing, nil },
-		existsByEmailFunc: func(ctx context.Context, email string) (bool, error) { return true, nil },
-	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
-
-	newEmail := "taken@b.com"
-	_, err := svc.Update(context.Background(), in.Actor{ID: existing.ID, Role: domain.RoleUser}, in.UpdateUserCommand{ID: existing.ID, Email: &newEmail})
-
-	if !errors.Is(err, domain.ErrEmailTaken) {
-		t.Fatalf("expected ErrEmailTaken, got %v", err)
-	}
-}
-
-func TestUpdate_EmailUnchanged_DoesNotCheckExistence(t *testing.T) {
-	existing := &domain.User{ID: uuid.New(), Email: "same@b.com", FirstName: "Ana", LastName: "Pérez", IsActive: true}
-	repo := &stubUserRepository{
-		findByIDFunc: func(ctx context.Context, id uuid.UUID) (*domain.User, error) { return existing, nil },
-	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
-
-	newFirstName := "Ana María"
-	_, err := svc.Update(context.Background(), in.Actor{ID: existing.ID, Role: domain.RoleUser}, in.UpdateUserCommand{ID: existing.ID, FirstName: &newFirstName})
-	if err != nil {
-		t.Fatalf("Update returned error: %v", err)
-	}
-	if repo.existsByEmailCalled {
-		t.Fatal("expected ExistsByEmail NOT to be called when email did not change")
-	}
-}
-
 func TestDelete_ZeroID(t *testing.T) {
-	svc := NewUserService(&stubUserRepository{}, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(&stubUserRepository{}, &stubPasswordHasher{}, &stubStarter{})
 	if err := svc.Delete(context.Background(), uuid.Nil); !errors.Is(err, domain.ErrInvalidUserID) {
 		t.Fatalf("expected ErrInvalidUserID, got %v", err)
 	}
@@ -275,7 +257,7 @@ func TestList_ClampsLimit(t *testing.T) {
 					return nil, nil
 				},
 			}
-			svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+			svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 			_, err := svc.List(context.Background(), in.ListUsersQuery{Limit: tc.limit, Offset: tc.offset})
 
@@ -313,7 +295,7 @@ func TestCreate_AlwaysAssignsUserRole(t *testing.T) {
 		user = u
 		return nil
 	}}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "a@b.com", FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
@@ -333,7 +315,7 @@ func TestGetByID_OtherUser_ReturnsNotFoundWithoutTouchingRepository(t *testing.T
 			return nil, nil
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 	actor := in.Actor{ID: uuid.New(), Role: domain.RoleUser}
 
 	_, err := svc.GetByID(context.Background(), actor, uuid.New())
@@ -347,7 +329,7 @@ func TestGetByID_Self_Allowed(t *testing.T) {
 	repo := &stubUserRepository{
 		findByIDFunc: func(ctx context.Context, id uuid.UUID) (*domain.User, error) { return self, nil },
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	got, err := svc.GetByID(context.Background(), in.Actor{ID: self.ID, Role: domain.RoleUser}, self.ID)
 	if err != nil || got != self {
@@ -360,7 +342,7 @@ func TestGetByID_Admin_CanReadAnyUser(t *testing.T) {
 	repo := &stubUserRepository{
 		findByIDFunc: func(ctx context.Context, id uuid.UUID) (*domain.User, error) { return other, nil },
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	if _, err := svc.GetByID(context.Background(), adminActor, other.ID); err != nil {
 		t.Fatalf("admin should read any user, got %v", err)
@@ -368,7 +350,7 @@ func TestGetByID_Admin_CanReadAnyUser(t *testing.T) {
 }
 
 func TestGetByID_ActorWithNilID_CannotReadAnyone(t *testing.T) {
-	svc := NewUserService(&stubUserRepository{}, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(&stubUserRepository{}, &stubPasswordHasher{}, &stubStarter{})
 
 	_, err := svc.GetByID(context.Background(), in.Actor{Role: domain.RoleUser}, uuid.New())
 	if !errors.Is(err, domain.ErrUserNotFound) {
@@ -383,7 +365,7 @@ func TestUpdate_OtherUser_ReturnsNotFound(t *testing.T) {
 			return nil, nil
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 	actor := in.Actor{ID: uuid.New(), Role: domain.RoleUser}
 
 	_, err := svc.Update(context.Background(), actor, in.UpdateUserCommand{ID: uuid.New(), FirstName: ptr("X")})
@@ -406,7 +388,7 @@ func TestUpdate_UserCannotChangeOwnRoleOrStatus(t *testing.T) {
 					return nil, nil
 				},
 			}
-			svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+			svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 			cmd.ID = self
 
 			_, err := svc.Update(context.Background(), in.Actor{ID: self, Role: domain.RoleUser}, cmd)
@@ -422,7 +404,7 @@ func TestUpdate_AdminCanPromoteUser(t *testing.T) {
 	repo := &stubUserRepository{
 		findByIDFunc: func(ctx context.Context, id uuid.UUID) (*domain.User, error) { return target, nil },
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	got, err := svc.Update(context.Background(), adminActor, in.UpdateUserCommand{ID: target.ID, Role: ptr(domain.RoleAdmin)})
 	if err != nil {
@@ -438,7 +420,7 @@ func TestUpdate_InvalidRole_IsValidationError(t *testing.T) {
 	repo := &stubUserRepository{
 		findByIDFunc: func(ctx context.Context, id uuid.UUID) (*domain.User, error) { return target, nil },
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	_, err := svc.Update(context.Background(), adminActor, in.UpdateUserCommand{ID: target.ID, Role: ptr("superadmin")})
 	var ve *domain.ValidationError
@@ -459,7 +441,7 @@ func TestCreate_InvalidPassword_IsValidationErrorWithoutHashing(t *testing.T) {
 		hasherCalled = true
 		return "hashed", nil
 	}}
-	svc := NewUserService(repo, hasher, &stubStarter{})
+	svc := newTestService(repo, hasher, &stubStarter{})
 
 	err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "a@b.com", FirstName: "Ana", LastName: "Pérez", Password: "corta",
@@ -475,7 +457,7 @@ func TestCreate_InvalidPassword_IsValidationErrorWithoutHashing(t *testing.T) {
 }
 
 func TestCreate_MergesUserAndPasswordFieldErrors(t *testing.T) {
-	svc := NewUserService(&stubUserRepository{}, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(&stubUserRepository{}, &stubPasswordHasher{}, &stubStarter{})
 
 	err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "no-es-correo", FirstName: "", LastName: "Pérez", Password: "corta",
@@ -504,7 +486,7 @@ func TestCreate_ExistingEmail_HashesBeforeCheckingExistence(t *testing.T) {
 		calls = append(calls, "hash")
 		return "hashed", nil
 	}}
-	svc := NewUserService(repo, hasher, &stubStarter{})
+	svc := newTestService(repo, hasher, &stubStarter{})
 
 	_ = svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "a@b.com", FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
@@ -524,7 +506,7 @@ func TestCreate_RoleOfSavedUserIsUser(t *testing.T) {
 		saved = u
 		return nil
 	}}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	if err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "a@b.com", FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
@@ -545,7 +527,7 @@ func TestCreate_SaveEmailTaken_ReturnsNil(t *testing.T) {
 	repo := &stubUserRepository{saveFunc: func(ctx context.Context, u *domain.User) error {
 		return domain.ErrEmailTaken
 	}}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "a@b.com", FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
@@ -561,7 +543,7 @@ func TestCreate_SaveEmailTaken_ReturnsNil(t *testing.T) {
 func TestCreate_SaveOtherError_Propagates(t *testing.T) {
 	boom := errors.New("db down")
 	repo := &stubUserRepository{saveFunc: func(ctx context.Context, u *domain.User) error { return boom }}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: "a@b.com", FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
@@ -585,7 +567,7 @@ func TestCreate_NeverLogsTheEmail(t *testing.T) {
 			log.SetOutput(&buf)
 			t.Cleanup(func() { log.SetOutput(prev); log.SetFlags(prevFlags) })
 
-			svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+			svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 			if err := svc.Create(context.Background(), in.CreateUserCommand{
 				Email: email, FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
 			}); err != nil {
@@ -610,7 +592,7 @@ func TestMarkEmailVerified_UnverifiedUser_SetsDateAndUpdates(t *testing.T) {
 			return nil
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{}).(*userService)
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{}).(*userService)
 	fixed := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return fixed }
 
@@ -632,7 +614,7 @@ func TestMarkEmailVerified_AlreadyVerified_DoesNotUpdate(t *testing.T) {
 			return nil
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	if err := svc.MarkEmailVerified(context.Background(), user.ID); err != nil {
 		t.Fatalf("MarkEmailVerified returned error: %v", err)
@@ -643,7 +625,7 @@ func TestMarkEmailVerified_AlreadyVerified_DoesNotUpdate(t *testing.T) {
 }
 
 func TestMarkEmailVerified_UnknownUser_ReturnsNotFound(t *testing.T) {
-	svc := NewUserService(&stubUserRepository{}, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(&stubUserRepository{}, &stubPasswordHasher{}, &stubStarter{})
 
 	if err := svc.MarkEmailVerified(context.Background(), uuid.New()); !errors.Is(err, domain.ErrUserNotFound) {
 		t.Fatalf("expected ErrUserNotFound, got %v", err)
@@ -657,7 +639,7 @@ func TestMarkEmailVerified_ZeroID_DoesNotTouchRepository(t *testing.T) {
 			return nil, nil
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{})
+	svc := newTestService(repo, &stubPasswordHasher{}, &stubStarter{})
 
 	if err := svc.MarkEmailVerified(context.Background(), uuid.Nil); !errors.Is(err, domain.ErrInvalidUserID) {
 		t.Fatalf("expected ErrInvalidUserID, got %v", err)
@@ -673,7 +655,7 @@ func TestCreate_NewUser_StartsVerificationOnce(t *testing.T) {
 		return nil
 	}}
 	starter := &stubStarter{}
-	svc := NewUserService(repo, &stubPasswordHasher{}, starter)
+	svc := newTestService(repo, &stubPasswordHasher{}, starter)
 
 	if err := svc.Create(context.Background(), in.CreateUserCommand{
 		Email: " Ana@Ejemplo.co", FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
@@ -696,7 +678,7 @@ func TestCreate_ExistingEmailOrRace_DoesNotStartVerification(t *testing.T) {
 	for name, repo := range cases {
 		t.Run(name, func(t *testing.T) {
 			starter := &stubStarter{}
-			svc := NewUserService(repo, &stubPasswordHasher{}, starter)
+			svc := newTestService(repo, &stubPasswordHasher{}, starter)
 
 			if err := svc.Create(context.Background(), in.CreateUserCommand{
 				Email: "ana@ejemplo.co", FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain,
@@ -713,7 +695,7 @@ func TestCreate_ExistingEmailOrRace_DoesNotStartVerification(t *testing.T) {
 func TestCreate_StartFails_ReturnsNilAndLogsWithoutEmail(t *testing.T) {
 	const email = "registro-privado@ejemplo.co"
 	starter := &stubStarter{err: errors.New("verification: upsert: fallo con " + email)}
-	svc := NewUserService(&stubUserRepository{}, &stubPasswordHasher{}, starter)
+	svc := newTestService(&stubUserRepository{}, &stubPasswordHasher{}, starter)
 
 	var buf bytes.Buffer
 	prev, prevFlags := log.Writer(), log.Flags()

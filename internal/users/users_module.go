@@ -19,13 +19,22 @@ type Module struct {
 	Handler *userhttp.UserHandler
 }
 
-// NewModule construye el módulo. hasher es un puerto de salida
-// compartido (satisfecho hoy por *security.BcryptHasher desde main) y
-// starter inicia la verificación del correo de un usuario nuevo (lo
-// satisface el servicio del módulo verification, conectado en main).
-func NewModule(db *gorm.DB, hasher out.PasswordHasher, starter out.EmailVerificationStarter) *Module {
+// NewModule construye el módulo. main conecta los puertos de salida:
+//   - hasher y passwords los satisface el mismo *security.BcryptHasher;
+//   - starter es el servicio de verification, que inicia la verificación
+//     del correo de un usuario nuevo;
+//   - emailCodes es el adaptador de main sobre verification y notifier el
+//     envío de correo, ambos para el cambio de correo (SPEC 03).
+func NewModule(
+	db *gorm.DB,
+	hasher out.PasswordHasher,
+	starter out.EmailVerificationStarter,
+	passwords out.PasswordVerifier,
+	emailCodes out.EmailChangeVerifier,
+	notifier out.EmailChangeNotifier,
+) *Module {
 	repo := postgres.NewUserPostgresRepository(db)
-	svc := application.NewUserService(repo, hasher, starter)
+	svc := application.NewUserService(repo, hasher, starter, passwords, emailCodes, notifier)
 	handler := userhttp.NewUserHandler(svc)
 
 	return &Module{

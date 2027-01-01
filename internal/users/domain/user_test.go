@@ -59,7 +59,7 @@ func TestApplyUpdate_PartialChangesOnly(t *testing.T) {
 	}
 
 	newFirstName := "Ana María"
-	if err := u.ApplyUpdate(nil, &newFirstName, nil, nil, nil); err != nil {
+	if err := u.ApplyUpdate(&newFirstName, nil, nil, nil); err != nil {
 		t.Fatalf("ApplyUpdate returned error: %v", err)
 	}
 
@@ -81,11 +81,12 @@ func TestApplyUpdate_InvalidResultRejected(t *testing.T) {
 	}
 
 	empty := ""
-	if err := u.ApplyUpdate(&empty, nil, nil, nil, nil); err == nil {
-		t.Fatal("expected ApplyUpdate to reject an empty email")
+	newLastName := "Gómez"
+	if err := u.ApplyUpdate(&empty, &newLastName, nil, nil); err == nil {
+		t.Fatal("expected ApplyUpdate to reject an empty first name")
 	}
-	if u.Email != "a@b.com" {
-		t.Fatalf("expected user unchanged after rejected update, got email %q", u.Email)
+	if u.FirstName != "Ana" || u.LastName != "Pérez" {
+		t.Fatalf("expected user unchanged after rejected update, got %q %q", u.FirstName, u.LastName)
 	}
 }
 

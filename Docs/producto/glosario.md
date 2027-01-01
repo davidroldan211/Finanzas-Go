@@ -19,6 +19,7 @@ La columna **En la interfaz** indica cómo se le muestra al usuario cuando el t�
 | Término | Definición | En la interfaz |
 |---|---|---|
 | **Código de verificación** | Número de 6 dígitos de un solo uso que la app envía al correo del usuario para comprobar que el correo es suyo. Vence a los 15 minutos y admite 5 intentos. Pedir uno nuevo invalida el anterior. Es una credencial: nunca se guarda en claro. | "Código" |
+| **Correo pendiente** | Correo nuevo que el usuario pidió usar y todavía no confirma con un código de verificación. Mientras tanto, su correo sigue siendo el anterior. | — |
 
 ## Dinero y monedas
 

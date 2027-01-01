@@ -49,6 +49,12 @@ func (s *stubUserService) Delete(ctx context.Context, id uuid.UUID) error {
 func (s *stubUserService) MarkEmailVerified(ctx context.Context, userID uuid.UUID) error {
 	return nil
 }
+func (s *stubUserService) RequestEmailChange(ctx context.Context, actor in.Actor, cmd in.RequestEmailChangeCommand) error {
+	return nil
+}
+func (s *stubUserService) ConfirmEmailChange(ctx context.Context, actor in.Actor, cmd in.ConfirmEmailChangeCommand) error {
+	return nil
+}
 func (s *stubUserService) List(ctx context.Context, q in.ListUsersQuery) ([]*domain.User, error) {
 	return s.listFunc(ctx, q)
 }
@@ -134,7 +140,7 @@ func TestCreateUser_ValidationError_PopulatesFields(t *testing.T) {
 func TestCreateUser_ExistingEmail_SameResponseAsNewEmail(t *testing.T) {
 	register := func(existing bool) (int, string, *memUserRepository) {
 		repo := &memUserRepository{exists: existing}
-		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}))
+		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil))
 		c, w := newTestContext("POST", "/users", `{"email":"a@b.com","first_name":"Ana","last_name":"Pérez","password":"rio-cometa-azul"}`)
 		h.CreateUser(c)
 		return w.Code, w.Body.String(), repo
@@ -313,6 +319,60 @@ func TestUpdateUser_Forbidden_Returns403(t *testing.T) {
 	}
 }
 
+func TestUpdateUser_WithEmail_Returns422WithoutCallingTheService(t *testing.T) {
+	for _, role := range []string{"user", "admin"} {
+		for _, email := range []string{`"nueva@ejemplo.co"`, `"a@b.com"`, `""`, `null`, `42`} {
+			t.Run(role+" "+email, func(t *testing.T) {
+				h := NewUserHandler(&stubUserService{
+					updateFunc: func(ctx context.Context, actor in.Actor, cmd in.UpdateUserCommand) (*domain.User, error) {
+						t.Fatal("service must not be called when the body has an email")
+						return nil, nil
+					},
+				})
+				c, w := newTestContext("PUT", "/users/"+fixedUser.ID.String(), `{"first_name":"X","email":`+email+`}`)
+				c.Params = gin.Params{{Key: "id", Value: fixedUser.ID.String()}}
+				setActor(c, fixedUser.ID.String(), role)
+
+				h.UpdateUser(c)
+
+				var resp struct {
+					Error struct {
+						Fields map[string]string `json:"fields"`
+					} `json:"error"`
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("invalid JSON body: %v", err)
+				}
+				if w.Code != 422 || resp.Error.Fields["email"] != emailNotUpdatableMessage {
+					t.Fatalf("expected 422 with fields.email, got %d: %s", w.Code, w.Body.String())
+				}
+			})
+		}
+	}
+}
+
+func TestUpdateUser_WithoutEmail_StillUpdatesNames(t *testing.T) {
+	var got in.UpdateUserCommand
+	h := NewUserHandler(&stubUserService{
+		updateFunc: func(ctx context.Context, actor in.Actor, cmd in.UpdateUserCommand) (*domain.User, error) {
+			got = cmd
+			return fixedUser, nil
+		},
+	})
+	c, w := newTestContext("PUT", "/users/"+fixedUser.ID.String(), `{"first_name":"Ana María","last_name":"Gómez"}`)
+	c.Params = gin.Params{{Key: "id", Value: fixedUser.ID.String()}}
+	setActor(c, fixedUser.ID.String(), "user")
+
+	h.UpdateUser(c)
+
+	if w.Code != 200 {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got.FirstName == nil || *got.FirstName != "Ana María" || got.LastName == nil || *got.LastName != "Gómez" {
+		t.Fatalf("expected both names in the command, got %+v", got)
+	}
+}
+
 func TestUpdateUser_WithoutActor_Returns401(t *testing.T) {
 	svc := &stubUserService{
 		updateFunc: func(ctx context.Context, actor in.Actor, cmd in.UpdateUserCommand) (*domain.User, error) {
@@ -382,7 +442,7 @@ func TestCreateUser_DomainRulesReachTheResponse(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &memUserRepository{}
-			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}))
+			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil))
 			c, w := newTestContext("POST", "/users", tc.body)
 
 			h.CreateUser(c)
@@ -431,6 +491,9 @@ func (r *memUserRepository) FindByEmail(ctx context.Context, email string) (*dom
 func (r *memUserRepository) Delete(ctx context.Context, id uuid.UUID) error { return nil }
 func (r *memUserRepository) List(ctx context.Context, limit, offset int) ([]*domain.User, error) {
 	return nil, nil
+}
+func (r *memUserRepository) ChangeEmail(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error {
+	return nil
 }
 func (r *memUserRepository) ExistsByEmail(ctx context.Context, email string) (bool, error) {
 	return r.exists, nil

@@ -23,6 +23,8 @@ var (
 	ErrVerificationNotFound = errors.New("verification not found")
 	// ErrAttemptsExhausted indica que el código ya usó todos sus intentos.
 	ErrAttemptsExhausted = errors.New("verification attempts exhausted")
+	// ErrCodeAlreadyUsed indica que otra petición usó el código primero.
+	ErrCodeAlreadyUsed = errors.New("verification code already used")
 	// ErrUserNotFound indica que no hay un usuario vigente con ese correo.
 	ErrUserNotFound = errors.New("user not found")
 )

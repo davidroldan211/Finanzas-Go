@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/out"
@@ -62,12 +63,39 @@ func (r *userPostgresRepository) FindByEmail(ctx context.Context, email string) 
 	return toDomain(&m), nil
 }
 
+// Update escribe todas las columnas menos email: si alguien confirmó un
+// cambio de correo después de que se leyó este usuario, guardarlo no
+// restaura el correo anterior (SPEC 03, C3). Select explícito impide además
+// que Save inserte una fila cuando no encuentra a quién actualizar.
 func (r *userPostgresRepository) Update(ctx context.Context, user *domain.User) error {
 	m := toModel(user)
-	if err := r.db.WithContext(ctx).Save(m).Error; err != nil {
-		return fmt.Errorf("users: update: %w", err)
+	res := r.db.WithContext(ctx).Select("*").Omit("Email").Save(m)
+	if res.Error != nil {
+		return fmt.Errorf("users: update: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrUserNotFound
 	}
 	*user = *toDomain(m)
+	return nil
+}
+
+// ChangeEmail no lee antes de escribir: el UNIQUE de users.email decide si
+// el correo está libre, también frente a un usuario eliminado. GORM agrega
+// la condición deleted_at IS NULL y actualiza updated_at.
+func (r *userPostgresRepository) ChangeEmail(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error {
+	res := r.db.WithContext(ctx).Model(&userModel{}).
+		Where("id = ?", id).
+		Updates(map[string]any{"email": email, "email_verified_at": verifiedAt})
+	if res.Error != nil {
+		if isUniqueViolation(res.Error) {
+			return domain.ErrEmailTaken
+		}
+		return fmt.Errorf("users: change email: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrUserNotFound
+	}
 	return nil
 }
 

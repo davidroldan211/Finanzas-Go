@@ -1,6 +1,6 @@
-// Package email agrupa los adaptadores de salida de envío de correo. Hoy lo
-// usa verification (SPEC 02); la recuperación de contraseña (HU-04) lo
-// reutilizará.
+// Package email agrupa los adaptadores de salida de envío de correo. Lo usan
+// verification (códigos, SPEC 02) y users (aviso de cambio de correo,
+// SPEC 03); la recuperación de contraseña (HU-04) lo reutilizará.
 package email
 
 import (
@@ -32,7 +32,10 @@ var (
 	ErrSTARTTLSRequired = errors.New("email: el servidor SMTP no ofrece STARTTLS")
 )
 
-const verificationSubject = "Tu código de verificación de Finanzas-Go"
+const (
+	verificationSubject = "Tu código de verificación de Finanzas-Go"
+	emailChangedSubject = "El correo de tu usuario de Finanzas-Go cambió"
+)
 
 // SMTPConfig es lo que el adaptador necesita para conectarse. La arma main
 // desde config; ningún módulo la conoce.
@@ -47,9 +50,10 @@ type SMTPConfig struct {
 	RequireTLS bool
 }
 
-// SMTPSender implementa verification/port/out.EmailSender con net/smtp, sin
-// dependencias externas. Envía de forma síncrona; AsyncSender lo envuelve
-// para que la respuesta HTTP no espere al servidor SMTP.
+// SMTPSender implementa verification/port/out.EmailSender y el aviso de
+// cambio de correo de users con net/smtp, sin dependencias externas. Envía
+// de forma síncrona; AsyncSender lo envuelve para que la respuesta HTTP no
+// espere al servidor SMTP.
 type SMTPSender struct {
 	cfg SMTPConfig
 	now func() time.Time
@@ -64,14 +68,38 @@ func NewSMTPSender(cfg SMTPConfig) *SMTPSender {
 // incluyen el destinatario ni el código: de un rechazo del servidor solo se
 // conserva el código de respuesta SMTP, no su texto.
 func (s *SMTPSender) SendVerificationCode(ctx context.Context, to, code string) error {
+	return s.deliver(ctx, to, verificationSubject, []string{
+		"Tu código de verificación de Finanzas-Go es:",
+		"",
+		"    " + code,
+		"",
+		fmt.Sprintf("Vence en %d minutos y solo sirve una vez.", int(domain.CodeTTL.Minutes())),
+		"",
+		"Si no pediste este código, ignora este correo: nadie puede entrar a tu cuenta sin él.",
+	})
+}
+
+// SendEmailChangedNotice avisa a to, el correo anterior del usuario, que su
+// correo cambió (SPEC 03, C10). No incluye el correo nuevo: quien recibe el
+// aviso puede no ser quien hizo el cambio.
+func (s *SMTPSender) SendEmailChangedNotice(ctx context.Context, to string) error {
+	return s.deliver(ctx, to, emailChangedSubject, []string{
+		"El correo de tu usuario de Finanzas-Go cambió. Desde ahora se entra con el correo nuevo.",
+		"",
+		"Si no fuiste tú, alguien más tiene acceso a tu usuario.",
+	})
+}
+
+// deliver aplica a todo correo las mismas protecciones antes de conectarse:
+// sin saltos de línea en las cabeceras y sin texto plano hacia otro host.
+func (s *SMTPSender) deliver(ctx context.Context, to, subject string, body []string) error {
 	if hasLineBreak(to) || hasLineBreak(s.cfg.From) {
 		return ErrHeaderInjection
 	}
 	if !s.cfg.RequireTLS && !isLoopbackHost(s.cfg.Host) {
 		return ErrPlaintextRemote
 	}
-	msg := buildVerificationMessage(s.cfg.From, to, code, s.now())
-	return s.send(ctx, to, msg)
+	return s.send(ctx, to, buildMessage(s.cfg.From, to, subject, body, s.now()))
 }
 
 func (s *SMTPSender) send(ctx context.Context, to string, msg []byte) error {
@@ -133,27 +161,20 @@ func (s *SMTPSender) send(ctx context.Context, to string, msg []byte) error {
 	return nil
 }
 
-// buildVerificationMessage arma un correo de texto plano en UTF-8. Las
-// líneas terminan en CRLF, como exige RFC 5322.
-func buildVerificationMessage(from, to, code string, now time.Time) []byte {
-	minutes := int(domain.CodeTTL.Minutes())
+// buildMessage arma un correo de texto plano en UTF-8. Las líneas terminan
+// en CRLF, como exige RFC 5322.
+func buildMessage(from, to, subject string, body []string, now time.Time) []byte {
 	lines := []string{
 		"From: " + from,
 		"To: " + to,
-		"Subject: " + mime.QEncoding.Encode("UTF-8", verificationSubject),
+		"Subject: " + mime.QEncoding.Encode("UTF-8", subject),
 		"Date: " + now.Format(time.RFC1123Z),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
 		"Content-Transfer-Encoding: 8bit",
 		"",
-		"Tu código de verificación de Finanzas-Go es:",
-		"",
-		"    " + code,
-		"",
-		fmt.Sprintf("Vence en %d minutos y solo sirve una vez.", minutes),
-		"",
-		"Si no pediste este código, ignora este correo: nadie puede entrar a tu cuenta sin él.",
 	}
+	lines = append(lines, body...)
 	return []byte(strings.Join(lines, "\r\n") + "\r\n")
 }
 

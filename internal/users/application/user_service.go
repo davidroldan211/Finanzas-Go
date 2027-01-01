@@ -15,16 +15,30 @@ import (
 )
 
 type userService struct {
-	repo    out.UserRepository
-	hasher  out.PasswordHasher
-	starter out.EmailVerificationStarter
-	now     func() time.Time
+	repo       out.UserRepository
+	hasher     out.PasswordHasher
+	starter    out.EmailVerificationStarter
+	passwords  out.PasswordVerifier
+	emailCodes out.EmailChangeVerifier
+	notifier   out.EmailChangeNotifier
+	now        func() time.Time
 }
 
 // NewUserService construye el puerto de entrada in.UserService. Depende
 // solo de puertos de salida: ni gin ni gorm ni bcrypt aparecen aquí.
-func NewUserService(repo out.UserRepository, hasher out.PasswordHasher, starter out.EmailVerificationStarter) in.UserService {
-	return &userService{repo: repo, hasher: hasher, starter: starter, now: time.Now}
+func NewUserService(
+	repo out.UserRepository,
+	hasher out.PasswordHasher,
+	starter out.EmailVerificationStarter,
+	passwords out.PasswordVerifier,
+	emailCodes out.EmailChangeVerifier,
+	notifier out.EmailChangeNotifier,
+) in.UserService {
+	return &userService{
+		repo: repo, hasher: hasher, starter: starter,
+		passwords: passwords, emailCodes: emailCodes, notifier: notifier,
+		now: time.Now,
+	}
 }
 
 // Create es el registro público. El rol siempre es user; un admin solo se
@@ -144,20 +158,8 @@ func (s *userService) Update(ctx context.Context, actor in.Actor, cmd in.UpdateU
 		return nil, err
 	}
 
-	previousEmail := user.Email
-	if err := user.ApplyUpdate(cmd.Email, cmd.FirstName, cmd.LastName, cmd.Role, cmd.IsActive); err != nil {
+	if err := user.ApplyUpdate(cmd.FirstName, cmd.LastName, cmd.Role, cmd.IsActive); err != nil {
 		return nil, err
-	}
-
-	// Solo se consulta unicidad de email si realmente cambió.
-	if user.Email != previousEmail {
-		exists, err := s.repo.ExistsByEmail(ctx, user.Email)
-		if err != nil {
-			return nil, err
-		}
-		if exists {
-			return nil, domain.ErrEmailTaken
-		}
 	}
 
 	if err := s.repo.Update(ctx, user); err != nil {

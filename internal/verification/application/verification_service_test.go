@@ -44,7 +44,7 @@ type fakeRepo struct{ w *world }
 
 func (r fakeRepo) FindByUser(ctx context.Context, userID uuid.UUID, purpose string) (*domain.Verification, error) {
 	r.w.log("find-verification")
-	if r.w.verification == nil {
+	if r.w.verification == nil || r.w.verification.Purpose != purpose {
 		return nil, domain.ErrVerificationNotFound
 	}
 	cp := *r.w.verification
@@ -125,7 +125,7 @@ const testEmail = "ana@ejemplo.co"
 // ya se puede reenviar.
 func newWorld() *world {
 	w := &world{code: "654321", target: &domain.Target{UserID: userID, Email: testEmail}}
-	w.verification = domain.NewVerification(userID, testEmail, fakeCodes{w}.Hash(userID, "123456"), now.Add(-time.Minute))
+	w.verification = domain.NewVerification(userID, testEmail, domain.PurposeEmailVerification, fakeCodes{w}.Hash(userID, "123456"), now.Add(-time.Minute))
 	w.verification.ID = uuid.New()
 	return w
 }

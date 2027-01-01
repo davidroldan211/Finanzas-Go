@@ -58,12 +58,9 @@ func NewUser(email, firstName, lastName, passwordHash, role string) (*User, erro
 }
 
 // ApplyUpdate aplica cambios parciales (nil = no cambiar) validando las
-// invariantes del resultado antes de mutar el usuario.
-func (u *User) ApplyUpdate(email, firstName, lastName, role *string, isActive *bool) error {
-	newEmail := u.Email
-	if email != nil {
-		newEmail = normalizeEmail(*email)
-	}
+// invariantes del resultado antes de mutar el usuario. No recibe el correo:
+// solo cambia al confirmar que el nuevo es del usuario (SPEC 03, C3).
+func (u *User) ApplyUpdate(firstName, lastName, role *string, isActive *bool) error {
 	newFirstName := u.FirstName
 	if firstName != nil {
 		newFirstName = strings.TrimSpace(*firstName)
@@ -73,7 +70,7 @@ func (u *User) ApplyUpdate(email, firstName, lastName, role *string, isActive *b
 		newLastName = strings.TrimSpace(*lastName)
 	}
 
-	fields := validateUserFields(newEmail, newFirstName, newLastName)
+	fields := validateUserFields(u.Email, newFirstName, newLastName)
 	if role != nil && !IsValidRole(*role) {
 		fields["role"] = "rol inválido"
 	}
@@ -81,7 +78,6 @@ func (u *User) ApplyUpdate(email, firstName, lastName, role *string, isActive *b
 		return &ValidationError{Fields: fields}
 	}
 
-	u.Email = newEmail
 	u.FirstName = newFirstName
 	u.LastName = newLastName
 	if role != nil {
@@ -117,16 +113,40 @@ func isValidEmail(email string) bool {
 	return at > 0 && strings.Contains(email[at+1:], ".")
 }
 
+// ParseNewEmail normaliza y valida el correo nuevo de un cambio de correo
+// (SPEC 03), con las mismas reglas del registro. Rechaza el correo que el
+// usuario ya tiene. Los errores van en el campo new_email.
+func ParseNewEmail(raw, current string) (string, error) {
+	email := normalizeEmail(raw)
+	msg := emailError(email)
+	if msg == "" && email == normalizeEmail(current) {
+		msg = "ese ya es tu correo"
+	}
+	if msg != "" {
+		return "", &ValidationError{Fields: map[string]string{"new_email": msg}}
+	}
+	return email, nil
+}
+
+// emailError describe por qué un correo ya normalizado no es válido, o
+// devuelve "" si lo es.
+func emailError(email string) string {
+	switch {
+	case email == "":
+		return "el email es obligatorio"
+	case len(email) > emailMaxLen:
+		return "el email es demasiado largo"
+	case !isValidEmail(email):
+		return "formato de email inválido"
+	}
+	return ""
+}
+
 func validateUserFields(email, firstName, lastName string) map[string]string {
 	fields := map[string]string{}
 
-	switch {
-	case email == "":
-		fields["email"] = "el email es obligatorio"
-	case len(email) > emailMaxLen:
-		fields["email"] = "el email es demasiado largo"
-	case !isValidEmail(email):
-		fields["email"] = "formato de email inválido"
+	if msg := emailError(email); msg != "" {
+		fields["email"] = msg
 	}
 
 	switch {
