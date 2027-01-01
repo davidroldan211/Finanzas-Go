@@ -13,7 +13,9 @@ import (
 // frontera.
 type verificationModel struct {
 	ID            uuid.UUID  `gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	UserID        uuid.UUID  `gorm:"type:uuid;not null"`
 	Email         string     `gorm:"type:varchar(255);not null;index"`
+	Purpose       string     `gorm:"type:varchar(50);not null"`
 	CodeHash      string     `gorm:"type:varchar(255);not null"`
 	ExpiresAt     time.Time  `gorm:"type:timestamptz;not null"`
 	Attempts      int        `gorm:"type:int;default:0"`
@@ -36,7 +38,9 @@ func toDomain(m *verificationModel) *domain.Verification {
 	}
 	return &domain.Verification{
 		ID:            m.ID,
+		UserID:        m.UserID,
 		Email:         m.Email,
+		Purpose:       m.Purpose,
 		CodeHash:      m.CodeHash,
 		ExpiresAt:     m.ExpiresAt,
 		Attempts:      m.Attempts,
@@ -53,7 +57,9 @@ func toModel(v *domain.Verification) *verificationModel {
 	}
 	return &verificationModel{
 		ID:            v.ID,
+		UserID:        v.UserID,
 		Email:         v.Email,
+		Purpose:       v.Purpose,
 		CodeHash:      v.CodeHash,
 		ExpiresAt:     v.ExpiresAt,
 		Attempts:      v.Attempts,

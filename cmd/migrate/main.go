@@ -34,12 +34,8 @@ func main() {
 		return
 	}
 
-	cfg, err := config.LoadConfig()
-	if err != nil {
-		log.Fatalf("migrate: cargando configuración: %v", err)
-	}
-
-	sqlDB, err := sql.Open("pgx", cfg.GetDatabaseURL())
+	// Solo la base: migrar no exige SMTP ni VERIFICATION_CODE_KEY.
+	sqlDB, err := sql.Open("pgx", config.LoadDatabaseConfig().URL())
 	if err != nil {
 		log.Fatalf("migrate: abriendo conexión: %v", err)
 	}

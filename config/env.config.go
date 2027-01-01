@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -12,10 +13,12 @@ import (
 )
 
 type Config struct {
-	Database DatabaseConfig
-	JWT      JWTConfig
-	Server   ServerConfig
-	App      AppConfig
+	Database     DatabaseConfig
+	JWT          JWTConfig
+	Server       ServerConfig
+	App          AppConfig
+	SMTP         SMTPConfig
+	Verification VerificationConfig
 }
 
 type DatabaseConfig struct {
@@ -42,14 +45,68 @@ type AppConfig struct {
 	Environment string `validate:"required"`
 }
 
+// SMTPConfig es la conexión al servidor de correo (SPEC 02). En local apunta
+// a Mailpit; el proveedor de producción se elige antes de F6.
+type SMTPConfig struct {
+	Host     string
+	Port     int
+	Username string // vacío = sin autenticación (Mailpit)
+	Password string
+	From     string
+	// RequireTLS exige STARTTLS. Es true en todo entorno salvo development.
+	RequireTLS bool
+}
+
+// VerificationConfig guarda la clave con la que se hashean los códigos de
+// verificación. Es un secreto de la plataforma: no tiene valor por defecto.
+type VerificationConfig struct {
+	CodeKey string
+}
+
+// MinVerificationCodeKeyBytes es el largo mínimo de VERIFICATION_CODE_KEY.
+const MinVerificationCodeKeyBytes = 32
+
+// Errores de configuración obligatoria (SPEC 02). El servidor no arranca
+// con cualquiera de ellos.
+var (
+	ErrMissingCodeKey = errors.New("config: falta VERIFICATION_CODE_KEY")
+	ErrShortCodeKey   = fmt.Errorf("config: VERIFICATION_CODE_KEY debe tener al menos %d bytes", MinVerificationCodeKeyBytes)
+	ErrMissingSMTP    = errors.New("config: faltan SMTP_HOST, SMTP_PORT o SMTP_FROM")
+)
+
+// LoadConfig carga la configuración completa del servidor y falla si falta
+// un valor obligatorio.
 func LoadConfig() (*Config, error) {
+	loadDotEnv()
+	return fromEnv()
+}
 
-	err := godotenv.Load()
+// LoadDatabaseConfig carga solo la conexión a la base. Es lo que usa
+// cmd/migrate: migrar no necesita el SMTP ni VERIFICATION_CODE_KEY, así que
+// no los exige.
+func LoadDatabaseConfig() DatabaseConfig {
+	loadDotEnv()
+	return readEnv().Database
+}
 
-	if err != nil {
+func loadDotEnv() {
+	if err := godotenv.Load(); err != nil {
 		log.Fatal("Error loading .env file")
 	}
+}
 
+// fromEnv arma la configuración desde las variables de entorno ya cargadas
+// y valida las obligatorias. Separada de LoadConfig para probarla sin .env.
+func fromEnv() (*Config, error) {
+	cfg := readEnv()
+	if err := cfg.validateRequired(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// readEnv lee las variables de entorno sin validar las obligatorias.
+func readEnv() *Config {
 	jwtExpiresIn, err := time.ParseDuration(getEnv("JWT_EXPIRES_IN", "24h"))
 
 	if err != nil {
@@ -77,8 +134,32 @@ func LoadConfig() (*Config, error) {
 		App: AppConfig{
 			Environment: getEnv("APP_ENV", "development"),
 		},
+		SMTP: SMTPConfig{
+			Host:     os.Getenv("SMTP_HOST"),
+			Port:     getEnvAsInt("SMTP_PORT", 0),
+			Username: os.Getenv("SMTP_USERNAME"),
+			Password: os.Getenv("SMTP_PASSWORD"),
+			From:     os.Getenv("SMTP_FROM"),
+		},
+		Verification: VerificationConfig{
+			CodeKey: os.Getenv("VERIFICATION_CODE_KEY"),
+		},
 	}
-	return Config, nil
+	Config.SMTP.RequireTLS = !Config.IsDevelopment()
+	return Config
+}
+
+// validateRequired revisa los valores que no tienen default seguro.
+func (c *Config) validateRequired() error {
+	switch {
+	case c.Verification.CodeKey == "":
+		return ErrMissingCodeKey
+	case len(c.Verification.CodeKey) < MinVerificationCodeKeyBytes:
+		return ErrShortCodeKey
+	case c.SMTP.Host == "" || c.SMTP.Port == 0 || c.SMTP.From == "":
+		return ErrMissingSMTP
+	}
+	return nil
 }
 func (c *Config) IsDevelopment() bool {
 	return c.App.Environment == "development"
@@ -96,14 +177,20 @@ func getEnv(key, defaultValue string) string {
 }
 
 func (c *Config) GetDatabaseURL() string {
+	return c.Database.URL()
+}
+
+// URL devuelve la cadena de conexión. Incluye la contraseña: no se registra
+// en logs.
+func (d DatabaseConfig) URL() string {
 	return fmt.Sprintf(
 		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
-		c.Database.Host,
-		c.Database.Port,
-		c.Database.User,
-		c.Database.Password,
-		c.Database.Name,
-		c.Database.SSLMode,
+		d.Host,
+		d.Port,
+		d.User,
+		d.Password,
+		d.Name,
+		d.SSLMode,
 	)
 }
 

@@ -110,3 +110,25 @@ func TestLogin_GenericError_DoesNotLeakMessage(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.NotContains(t, w.Body.String(), "10.0.0.9")
 }
+
+// --- SPEC 02 ---
+
+func TestLogin_EmailNotVerified_Returns403(t *testing.T) {
+	mockUC := &mockAuthUseCase{
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (domain.Token, error) {
+			return domain.Token{}, domain.ErrEmailNotVerified
+		},
+	}
+	router := setupRouter(NewAuthHandler(mockUC))
+
+	body := []byte(`{"email":"test@example.com", "password":"right"}`)
+	req, _ := http.NewRequest("POST", "/login", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), `"code":"email_not_verified"`)
+	assert.NotContains(t, w.Body.String(), "token")
+}

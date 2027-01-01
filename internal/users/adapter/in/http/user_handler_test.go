@@ -46,6 +46,9 @@ func (s *stubUserService) Update(ctx context.Context, actor in.Actor, cmd in.Upd
 func (s *stubUserService) Delete(ctx context.Context, id uuid.UUID) error {
 	return s.deleteFunc(ctx, id)
 }
+func (s *stubUserService) MarkEmailVerified(ctx context.Context, userID uuid.UUID) error {
+	return nil
+}
 func (s *stubUserService) List(ctx context.Context, q in.ListUsersQuery) ([]*domain.User, error) {
 	return s.listFunc(ctx, q)
 }
@@ -131,7 +134,7 @@ func TestCreateUser_ValidationError_PopulatesFields(t *testing.T) {
 func TestCreateUser_ExistingEmail_SameResponseAsNewEmail(t *testing.T) {
 	register := func(existing bool) (int, string, *memUserRepository) {
 		repo := &memUserRepository{exists: existing}
-		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}))
+		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}))
 		c, w := newTestContext("POST", "/users", `{"email":"a@b.com","first_name":"Ana","last_name":"Pérez","password":"rio-cometa-azul"}`)
 		h.CreateUser(c)
 		return w.Code, w.Body.String(), repo
@@ -379,7 +382,7 @@ func TestCreateUser_DomainRulesReachTheResponse(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &memUserRepository{}
-			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}))
+			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}))
 			c, w := newTestContext("POST", "/users", tc.body)
 
 			h.CreateUser(c)
@@ -436,3 +439,8 @@ func (r *memUserRepository) ExistsByEmail(ctx context.Context, email string) (bo
 type fakeHasher struct{}
 
 func (fakeHasher) Hash(plain string) (string, error) { return "hashed", nil }
+
+// noopStarter satisface out.EmailVerificationStarter sin hacer nada.
+type noopStarter struct{}
+
+func (noopStarter) Start(ctx context.Context, userID uuid.UUID, email string) error { return nil }

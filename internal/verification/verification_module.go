@@ -5,6 +5,7 @@ import (
 	"finanzas-api/internal/verification/adapter/out/postgres"
 	"finanzas-api/internal/verification/application"
 	"finanzas-api/internal/verification/port/in"
+	"finanzas-api/internal/verification/port/out"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -16,9 +17,14 @@ type Module struct {
 	Handler *verificationhttp.VerificationHandler
 }
 
-func NewVerificationModule(db *gorm.DB) *Module {
+// NewVerificationModule construye el módulo. Los adaptadores de Postgres
+// (códigos y proyección read-only de users) se arman aquí; codes, sender y
+// confirmer los construye main: el generador guarda la clave, el sender la
+// configuración SMTP y confirmer delega en el módulo users.
+func NewVerificationModule(db *gorm.DB, codes out.CodeGenerator, sender out.EmailSender, confirmer out.EmailConfirmer) *Module {
 	repo := postgres.NewVerificationPostgresRepository(db)
-	svc := application.NewVerificationService(repo)
+	users := postgres.NewUserLookup(db)
+	svc := application.NewVerificationService(repo, users, codes, sender, confirmer)
 	handler := verificationhttp.NewVerificationHandler(svc)
 
 	return &Module{

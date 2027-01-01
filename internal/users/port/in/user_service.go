@@ -23,6 +23,11 @@ type UserService interface {
 	// actor es admin. Role e IsActive solo los puede cambiar un admin.
 	Update(ctx context.Context, actor Actor, cmd UpdateUserCommand) (*domain.User, error)
 	Delete(ctx context.Context, id uuid.UUID) error
+	// MarkEmailVerified marca como verificado el correo del usuario. No
+	// tiene ruta HTTP ni recibe Actor: solo lo llama el módulo verification
+	// a través de su puerto out.EmailConfirmer, conectado en main, después
+	// de validar el código (SPEC 02). Es idempotente.
+	MarkEmailVerified(ctx context.Context, userID uuid.UUID) error
 	List(ctx context.Context, q ListUsersQuery) ([]*domain.User, error)
 }
 

@@ -44,7 +44,7 @@ func (s *stubTokenProviderApp) Verify(raw string) (domain.Claims, error) {
 }
 
 var activeCredentials = &domain.Credentials{
-	UserID: "user-1", Email: "a@b.com", PasswordHash: "hashed", Role: "admin", Active: true,
+	UserID: "user-1", Email: "a@b.com", PasswordHash: "hashed", Role: "admin", Active: true, EmailVerified: true,
 }
 
 func TestLogin_Success_IssuesTokenWithUserAndRole(t *testing.T) {
@@ -114,5 +114,50 @@ func TestLogin_TokenProviderError_Propagates(t *testing.T) {
 	_, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
 	if !errors.Is(err, boom) {
 		t.Fatalf("expected token provider error to propagate, got %v", err)
+	}
+}
+
+// --- SPEC 02: el login exige correo verificado ---
+
+func TestLogin_EmailNotVerified(t *testing.T) {
+	unverified := &domain.Credentials{UserID: "user-1", Email: "a@b.com", PasswordHash: "hashed", Role: "user", Active: true}
+	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
+		return unverified, nil
+	}}
+
+	cases := []struct {
+		name     string
+		password bool
+		want     error
+	}{
+		{"contraseña correcta: correo sin verificar", true, domain.ErrEmailNotVerified},
+		{"contraseña incorrecta: 401 genérico, no revela el estado", false, domain.ErrInvalidCredentials},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tokens := &stubTokenProviderApp{issueFunc: func(claims domain.Claims) (domain.Token, error) {
+				t.Fatal("no token must be issued for an unverified email")
+				return domain.Token{}, nil
+			}}
+			verifier := &stubPasswordVerifier{matchesFunc: func(plain, hash string) bool { return tc.password }}
+			svc := NewAuthService(finder, verifier, tokens)
+
+			_, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "x"})
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestLogin_VerifiedEmail_IssuesToken(t *testing.T) {
+	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
+		return activeCredentials, nil
+	}}
+	svc := NewAuthService(finder, &stubPasswordVerifier{}, &stubTokenProviderApp{})
+
+	token, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "x"})
+	if err != nil || token.Value == "" {
+		t.Fatalf("expected a token for a verified email, got %q, %v", token.Value, err)
 	}
 }

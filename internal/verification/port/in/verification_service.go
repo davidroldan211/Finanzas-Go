@@ -1,17 +1,25 @@
 package in
 
-import "context"
+import (
+	"context"
 
-// VerificationService es el puerto de entrada del módulo verification.
-//
-// TODO: hoy solo valida el email y no persiste ni envía nada
-// (GenerateVerificationCode devuelve "", nil). Falta CleanupExpiredCodes,
-// ValidateVerificationCode y SendVerificationCode — quedan fuera de esta
-// migración a hexagonal a propósito: son funcionalidad nueva (elegir
-// proveedor de email, formato de código, rate limiting, política de
-// cooldown), no una reestructuración arquitectónica. El hueco queda con
-// la forma correcta (puertos out.CodeGenerator, out.EmailSender) para
-// implementarse en un cambio aparte.
+	"github.com/google/uuid"
+)
+
+// VerificationService es el puerto de entrada del módulo verification
+// (SPEC 02): iniciar, reenviar y confirmar el código de verificación de
+// correo.
 type VerificationService interface {
-	GenerateVerificationCode(ctx context.Context, email string) (string, error)
+	// Start genera y envía el primer código. Lo llama el registro (users)
+	// solo después de guardar un usuario nuevo, a través de su propio
+	// puerto de salida; no tiene ruta HTTP.
+	Start(ctx context.Context, userID uuid.UUID, email string) error
+	// Resend envía un código nuevo y anula el anterior. Devuelve nil, sin
+	// enviar nada, para un correo desconocido, ya verificado o en cooldown:
+	// el llamador no puede distinguir esos casos (A5).
+	Resend(ctx context.Context, email string) error
+	// Confirm valida el código y marca el correo como verificado. Ante
+	// cualquier falla de negocio devuelve domain.ErrInvalidCode, sin decir
+	// cuál fue.
+	Confirm(ctx context.Context, email, code string) error
 }
