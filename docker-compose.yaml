@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:18.0
+    image: postgres:18.7
     restart: always
     ports:
       # Solo localhost: la base no queda expuesta a la red local.
