@@ -19,8 +19,9 @@ type codeSender interface {
 
 // AsyncSender decora un EmailSender para que el envío no bloquee la
 // petición HTTP (SPEC 02, A5): el tiempo de respuesta no depende del SMTP.
-// Cada envío corre en una goroutine con su propio contexto, desligado de la
-// petición, y SendVerificationCode devuelve nil de inmediato.
+// Cada envío corre en una goroutine con su propio plazo, desligado de la
+// cancelación de la petición, y SendVerificationCode devuelve nil de
+// inmediato.
 type AsyncSender struct {
 	inner   codeSender
 	timeout time.Duration
@@ -35,7 +36,7 @@ func NewAsyncSender(inner codeSender, timeout time.Duration) *AsyncSender {
 
 // SendVerificationCode lanza el envío y devuelve nil sin esperar. Si el
 // envío falla, el error se registra sin el destinatario ni el código.
-func (a *AsyncSender) SendVerificationCode(_ context.Context, to, code string) error {
+func (a *AsyncSender) SendVerificationCode(ctx context.Context, to, code string) error {
 	a.wg.Add(1)
 	go func() {
 		defer a.wg.Done()
@@ -45,7 +46,8 @@ func (a *AsyncSender) SendVerificationCode(_ context.Context, to, code string) e
 			}
 		}()
 
-		ctx, cancel := context.WithTimeout(context.Background(), a.timeout)
+		// WithoutCancel: la petición HTTP termina antes que el envío.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.timeout)
 		defer cancel()
 		if err := a.inner.SendVerificationCode(ctx, to, code); err != nil {
 			a.logf("email: no se pudo enviar el código de verificación: %s", redact(err.Error(), to, code))

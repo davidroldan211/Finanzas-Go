@@ -62,8 +62,8 @@ func (f *fakeSMTP) serve() {
 		f.mu.Unlock()
 
 		verb := strings.ToUpper(strings.SplitN(line, " ", 2)[0])
-		switch {
-		case verb == "EHLO":
+		switch verb {
+		case "EHLO":
 			if f.offerSTARTTLS {
 				reply("250-localhost")
 				reply("250 STARTTLS")
@@ -71,9 +71,9 @@ func (f *fakeSMTP) serve() {
 				reply("250-localhost")
 				reply("250 PIPELINING")
 			}
-		case verb == "MAIL", verb == "RCPT":
+		case "MAIL", "RCPT":
 			reply("250 OK")
-		case verb == "DATA":
+		case "DATA":
 			reply("354 fin con <CRLF>.<CRLF>")
 			var b strings.Builder
 			for {
@@ -90,7 +90,7 @@ func (f *fakeSMTP) serve() {
 			f.data = b.String()
 			f.mu.Unlock()
 			reply("250 OK queued")
-		case verb == "QUIT":
+		case "QUIT":
 			reply("221 adiós")
 			return
 		default:

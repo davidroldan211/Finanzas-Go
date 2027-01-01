@@ -86,3 +86,19 @@ func TestFromEnv_RequireTLSOnlyOffInDevelopment(t *testing.T) {
 		})
 	}
 }
+
+// Regresión: cmd/migrate solo lee la base, así que readEnv no puede exigir
+// el SMTP ni la clave de los códigos (el job Migraciones no los define).
+func TestReadEnv_DatabaseWithoutServerSecrets(t *testing.T) {
+	for _, key := range []string{"VERIFICATION_CODE_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_FROM"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("DB_HOST", "db.local")
+	t.Setenv("DB_PORT", "5433")
+	t.Setenv("DB_NAME", "finanzas_test")
+
+	got := readEnv().Database
+	if got.Host != "db.local" || got.Port != 5433 || got.Name != "finanzas_test" {
+		t.Fatalf("database config not loaded: host=%s port=%d name=%s", got.Host, got.Port, got.Name)
+	}
+}

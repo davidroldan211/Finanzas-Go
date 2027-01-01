@@ -74,20 +74,39 @@ var (
 	ErrMissingSMTP    = errors.New("config: faltan SMTP_HOST, SMTP_PORT o SMTP_FROM")
 )
 
+// LoadConfig carga la configuración completa del servidor y falla si falta
+// un valor obligatorio.
 func LoadConfig() (*Config, error) {
+	loadDotEnv()
+	return fromEnv()
+}
 
-	err := godotenv.Load()
+// LoadDatabaseConfig carga solo la conexión a la base. Es lo que usa
+// cmd/migrate: migrar no necesita el SMTP ni VERIFICATION_CODE_KEY, así que
+// no los exige.
+func LoadDatabaseConfig() DatabaseConfig {
+	loadDotEnv()
+	return readEnv().Database
+}
 
-	if err != nil {
+func loadDotEnv() {
+	if err := godotenv.Load(); err != nil {
 		log.Fatal("Error loading .env file")
 	}
-
-	return fromEnv()
 }
 
 // fromEnv arma la configuración desde las variables de entorno ya cargadas
 // y valida las obligatorias. Separada de LoadConfig para probarla sin .env.
 func fromEnv() (*Config, error) {
+	cfg := readEnv()
+	if err := cfg.validateRequired(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// readEnv lee las variables de entorno sin validar las obligatorias.
+func readEnv() *Config {
 	jwtExpiresIn, err := time.ParseDuration(getEnv("JWT_EXPIRES_IN", "24h"))
 
 	if err != nil {
@@ -127,11 +146,7 @@ func fromEnv() (*Config, error) {
 		},
 	}
 	Config.SMTP.RequireTLS = !Config.IsDevelopment()
-
-	if err := Config.validateRequired(); err != nil {
-		return nil, err
-	}
-	return Config, nil
+	return Config
 }
 
 // validateRequired revisa los valores que no tienen default seguro.
@@ -162,14 +177,20 @@ func getEnv(key, defaultValue string) string {
 }
 
 func (c *Config) GetDatabaseURL() string {
+	return c.Database.URL()
+}
+
+// URL devuelve la cadena de conexión. Incluye la contraseña: no se registra
+// en logs.
+func (d DatabaseConfig) URL() string {
 	return fmt.Sprintf(
 		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
-		c.Database.Host,
-		c.Database.Port,
-		c.Database.User,
-		c.Database.Password,
-		c.Database.Name,
-		c.Database.SSLMode,
+		d.Host,
+		d.Port,
+		d.User,
+		d.Password,
+		d.Name,
+		d.SSLMode,
 	)
 }
 
