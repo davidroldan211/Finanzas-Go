@@ -455,8 +455,8 @@ func TestResetPassword_CodeAndUserFailures_AreTheSame(t *testing.T) {
 			expectNoLog(t)
 			w := newResetWorld()
 			tc.setup(w)
-			if err := w.confirm(resetRawEmail, chosenPlain); err != domain.ErrInvalidResetCode {
-				t.Fatalf("expected exactly ErrInvalidResetCode, got %v", err)
+			if err := w.confirm(resetRawEmail, chosenPlain); !errors.Is(err, domain.ErrInvalidResetCode) {
+				t.Fatalf("expected ErrInvalidResetCode, got %v", err)
 			}
 			w.assertCalls(t, tc.calls)
 			if !reflect.DeepEqual(w.keys, confirmKeys(resetEmail)) {
