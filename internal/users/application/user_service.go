@@ -223,8 +223,7 @@ func (s *userService) MarkEmailVerified(ctx context.Context, userID uuid.UUID) e
 	if user.IsEmailVerified() {
 		return nil
 	}
-	user.MarkEmailVerified(s.now())
-	return s.repo.Update(ctx, user)
+	return s.repo.MarkEmailVerified(ctx, userID, s.now())
 }
 
 func (s *userService) List(ctx context.Context, q in.ListUsersQuery) ([]*domain.User, error) {
