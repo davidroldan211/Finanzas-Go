@@ -73,7 +73,7 @@ ci: fmt-check tidy-check lint coverage build
 arch:
 	@echo "🏛️  Verificando fronteras de la arquitectura hexagonal..."
 	@! grep -RIn --include='*.go' \
-		-E '"(github.com/gin-gonic|gorm.io|finanzas-api/config|finanzas-api/internal/httpx)' \
+		-E '"(github.com/gin-gonic|gorm.io|finanzas-api/config|finanzas-api/internal/httpx|finanzas-api/internal/shared/attempts/postgres)' \
 		internal/*/domain internal/*/application internal/*/port 2>/dev/null \
 		| grep -v '_test.go' \
 		|| (echo "\033[1;31m❌ El núcleo (domain/application/port) importa infraestructura\033[0m"; exit 1)

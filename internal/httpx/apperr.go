@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 type AppError struct {
@@ -11,6 +12,9 @@ type AppError struct {
 	Code    string            `json:"code"`
 	Message string            `json:"message"`
 	Fields  map[string]string `json:"fields,omitempty"`
+
+	// RetryAfter, si es mayor que cero, se envía en la cabecera Retry-After.
+	RetryAfter time.Duration `json:"-"`
 
 	// Error interno (no se expone). Útil para logs y para wrap.
 	Err error `json:"-"`
@@ -120,4 +124,24 @@ func TooManyRequests(msg string) *AppError {
 		msg = "Has hecho demasiadas solicitudes. Intenta más tarde."
 	}
 	return New(http.StatusTooManyRequests, "rate_limited", msg)
+}
+
+// RateLimited es la respuesta al llegar a un tope de intentos (SPEC 05): el
+// mismo 429 para cualquier regla, con el tiempo que falta para volver a
+// intentar en la cabecera Retry-After y en el mensaje.
+func RateLimited(retryAfter time.Duration) *AppError {
+	minutes := max(ceilDiv(retryAfter, time.Minute), 1)
+	unit := "minutos"
+	if minutes == 1 {
+		unit = "minuto"
+	}
+	app := TooManyRequests(fmt.Sprintf("Demasiados intentos. Intenta de nuevo en %d %s.", minutes, unit))
+	app.RetryAfter = max(retryAfter, time.Second)
+	return app
+}
+
+// ceilDiv divide hacia arriba: quien espera lo indicado nunca llega antes
+// de tiempo.
+func ceilDiv(d, unit time.Duration) int64 {
+	return int64((d + unit - 1) / unit)
 }

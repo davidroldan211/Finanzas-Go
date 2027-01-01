@@ -45,6 +45,7 @@ func (h *UserHandler) RequestEmailChange(c *gin.Context) {
 		UserID:          id,
 		NewEmail:        req.NewEmail,
 		CurrentPassword: req.CurrentPassword,
+		ClientIP:        c.ClientIP(),
 	})
 	if err != nil {
 		httpx.Abort(c, toAppError(err))
@@ -65,7 +66,9 @@ func (h *UserHandler) ConfirmEmailChange(c *gin.Context) {
 		return
 	}
 
-	err := h.userService.ConfirmEmailChange(c.Request.Context(), actor, in.ConfirmEmailChangeCommand{UserID: id, Code: req.Code})
+	err := h.userService.ConfirmEmailChange(c.Request.Context(), actor, in.ConfirmEmailChangeCommand{
+		UserID: id, Code: req.Code, ClientIP: c.ClientIP(),
+	})
 	if err != nil {
 		httpx.Abort(c, toAppError(err))
 		return

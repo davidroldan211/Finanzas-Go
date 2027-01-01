@@ -5,6 +5,7 @@ import (
 	nethttp "net/http"
 
 	"finanzas-api/internal/httpx"
+	"finanzas-api/internal/shared/attempts"
 	"finanzas-api/internal/verification/domain"
 	"finanzas-api/internal/verification/port/in"
 
@@ -47,7 +48,9 @@ func (h *VerificationHandler) Confirm(c *gin.Context) {
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
-	if err := h.service.Confirm(c.Request.Context(), req.Email, req.Code); err != nil {
+	if err := h.service.Confirm(c.Request.Context(), in.ConfirmCommand{
+		Email: req.Email, Code: req.Code, ClientIP: c.ClientIP(),
+	}); err != nil {
 		httpx.Abort(c, toAppError(err))
 		return
 	}
@@ -55,13 +58,16 @@ func (h *VerificationHandler) Confirm(c *gin.Context) {
 }
 
 // Resend responde siempre 202 con el mismo cuerpo, se haya enviado un código
-// o no (C6). Solo un error interno cambia la respuesta (500 genérico).
+// o no (C6). Solo cambian un tope de intentos (429, igual para cualquier
+// correo) y un error interno (500 genérico).
 func (h *VerificationHandler) Resend(c *gin.Context) {
 	var req ResendRequest
 	if !httpx.BindJSON(c, &req) {
 		return
 	}
-	if err := h.service.Resend(c.Request.Context(), req.Email); err != nil {
+	if err := h.service.Resend(c.Request.Context(), in.ResendCommand{
+		Email: req.Email, ClientIP: c.ClientIP(),
+	}); err != nil {
 		httpx.Abort(c, toAppError(err))
 		return
 	}
@@ -69,7 +75,11 @@ func (h *VerificationHandler) Resend(c *gin.Context) {
 }
 
 func toAppError(err error) *httpx.AppError {
+	var limit *attempts.LimitError
+
 	switch {
+	case errors.As(err, &limit):
+		return httpx.RateLimited(limit.RetryAfter).WithErr(err)
 	case errors.Is(err, domain.ErrInvalidCode):
 		return httpx.New(nethttp.StatusBadRequest, "invalid_code", invalidCodeMessage).WithErr(err)
 	case errors.Is(err, domain.ErrEmailRequired):

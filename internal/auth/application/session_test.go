@@ -88,7 +88,7 @@ func newSessions() *fakeSessions {
 }
 
 func sessionService(f *fakeSessions, now time.Time) *authService {
-	svc := NewAuthService(nil, nil, "", f, fakeSessionTokens{}).(*authService)
+	svc := NewAuthService(nil, nil, "", f, fakeSessionTokens{}, nil).(*authService)
 	svc.now = func() time.Time { return now }
 	return svc
 }

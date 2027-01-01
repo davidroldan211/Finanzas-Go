@@ -32,7 +32,7 @@ func (h *UserHandler) CreateUser(c *gin.Context) {
 		return
 	}
 
-	if err := h.userService.Create(c.Request.Context(), req.toCommand()); err != nil {
+	if err := h.userService.Create(c.Request.Context(), req.toCommand(c.ClientIP())); err != nil {
 		httpx.Abort(c, toAppError(err))
 		return
 	}

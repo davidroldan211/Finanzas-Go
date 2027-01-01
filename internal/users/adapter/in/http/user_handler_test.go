@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"finanzas-api/internal/httpx"
+	"finanzas-api/internal/shared/attempts"
 	"finanzas-api/internal/users/application"
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
@@ -140,7 +141,7 @@ func TestCreateUser_ValidationError_PopulatesFields(t *testing.T) {
 func TestCreateUser_ExistingEmail_SameResponseAsNewEmail(t *testing.T) {
 	register := func(existing bool) (int, string, *memUserRepository) {
 		repo := &memUserRepository{exists: existing}
-		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil))
+		h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil, noopLimiter{}))
 		c, w := newTestContext("POST", "/users", `{"email":"a@b.com","first_name":"Ana","last_name":"Pérez","password":"rio-cometa-azul"}`)
 		h.CreateUser(c)
 		return w.Code, w.Body.String(), repo
@@ -445,7 +446,7 @@ func TestCreateUser_DomainRulesReachTheResponse(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &memUserRepository{}
-			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil))
+			h := NewUserHandler(application.NewUserService(repo, fakeHasher{}, noopStarter{}, nil, nil, nil, nil, noopLimiter{}))
 			c, w := newTestContext("POST", "/users", tc.body)
 
 			h.CreateUser(c)
@@ -532,5 +533,32 @@ func TestUserRoutes_WithoutSession_Return401(t *testing.T) {
 				t.Errorf("%s with session %q: expected 401, got %d", name, session, w.Code)
 			}
 		}
+	}
+}
+
+// noopLimiter satisface out.AttemptLimiter sin contar nada.
+type noopLimiter struct{}
+
+func (noopLimiter) Take(ctx context.Context, keys ...attempts.Key) error     { return nil }
+func (noopLimiter) GiveBack(ctx context.Context, keys ...attempts.Key) error { return nil }
+
+// --- SPEC 05 ---
+
+func TestCreateUser_RateLimited_Returns429WithRetryAfter(t *testing.T) {
+	var got in.CreateUserCommand
+	h := NewUserHandler(&stubUserService{createFunc: func(ctx context.Context, cmd in.CreateUserCommand) error {
+		got = cmd
+		return &attempts.LimitError{RetryAfter: 12 * time.Minute}
+	}})
+	c, w := newTestContext("POST", "/users", `{"email":"a@b.com","first_name":"Ana","last_name":"Pérez","password":"rio-cometa-azul"}`)
+	c.Request.RemoteAddr = "203.0.113.7:5555"
+
+	h.CreateUser(c)
+
+	if w.Code != 429 || w.Header().Get("Retry-After") != "720" || !strings.Contains(w.Body.String(), `"code":"rate_limited"`) {
+		t.Fatalf("expected 429 with Retry-After, got %d %v: %s", w.Code, w.Header(), w.Body.String())
+	}
+	if got.ClientIP != "203.0.113.7" {
+		t.Fatalf("expected the client IP in the command, got %q", got.ClientIP)
 	}
 }

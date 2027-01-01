@@ -3,11 +3,13 @@ package application
 import (
 	"context"
 	"errors"
+	"log"
 	"time"
 
 	"finanzas-api/internal/auth/domain"
 	"finanzas-api/internal/auth/port/in"
 	"finanzas-api/internal/auth/port/out"
+	"finanzas-api/internal/shared/attempts"
 )
 
 type authService struct {
@@ -16,6 +18,7 @@ type authService struct {
 	dummyHash     string
 	sessions      out.SessionRepository
 	sessionTokens out.SessionTokens
+	limiter       out.AttemptLimiter
 	now           func() time.Time
 }
 
@@ -30,16 +33,29 @@ func NewAuthService(
 	dummyHash string,
 	sessions out.SessionRepository,
 	sessionTokens out.SessionTokens,
+	limiter out.AttemptLimiter,
 ) in.AuthService {
 	return &authService{
 		users: users, verifier: verifier, dummyHash: dummyHash,
-		sessions: sessions, sessionTokens: sessionTokens, now: time.Now,
+		sessions: sessions, sessionTokens: sessionTokens, limiter: limiter, now: time.Now,
 	}
 }
 
 // Login comprueba las credenciales y abre una sesión. Ningún rechazo llega
 // a tocar las sesiones.
+//
+// El intento se cuenta antes de comprobar y se devuelve si la contraseña
+// era correcta (SPEC 05): contarlo solo al fallar dejaría pasar una ráfaga
+// de peticiones simultáneas. Con el tope alcanzado se rechaza también la
+// contraseña correcta; comprobarla le confirmaría a un atacante que acertó.
+// Un correo desconocido cuenta igual que uno registrado (C3).
 func (s *authService) Login(ctx context.Context, cmd in.LoginCommand) (string, error) {
+	email, ip := attempts.EmailSubject(cmd.Email), attempts.IPSubject(cmd.ClientIP)
+	byEmailIP, byEmail, byIP := attempts.LoginEmailIP.For(email, ip), attempts.LoginEmail.For(email), attempts.LoginIP.For(ip)
+	if err := s.limiter.Take(ctx, byEmailIP, byEmail, byIP); err != nil {
+		return "", err
+	}
+
 	creds, err := s.users.FindByEmail(ctx, cmd.Email)
 	if errors.Is(err, domain.ErrUserNotFound) {
 		// Email desconocido y password incorrecta hacen el mismo trabajo y
@@ -54,6 +70,7 @@ func (s *authService) Login(ctx context.Context, cmd in.LoginCommand) (string, e
 	if !s.verifier.Matches(cmd.Password, creds.PasswordHash) {
 		return "", domain.ErrInvalidCredentials
 	}
+	s.forgive(ctx, byEmailIP, byEmail, byIP)
 	if !creds.Active {
 		return "", domain.ErrUserInactive
 	}
@@ -64,4 +81,19 @@ func (s *authService) Login(ctx context.Context, cmd in.LoginCommand) (string, e
 	}
 
 	return s.openSession(ctx, creds.UserID)
+}
+
+// forgive descuenta el intento de un login con la contraseña correcta. Solo
+// el contador de correo e IP vuelve a cero; los otros dos conservan los
+// fallos anteriores, para que un ataque en curso desde otros lugares no se
+// reinicie cada vez que el dueño entra (SPEC 05, C5).
+//
+// Si falla, el login sigue: solo queda un intento contado de más.
+func (s *authService) forgive(ctx context.Context, byEmailIP, byEmail, byIP attempts.Key) {
+	if err := s.limiter.GiveBack(ctx, byEmail, byIP); err != nil {
+		log.Printf("auth: no se pudo devolver el intento de las reglas %s y %s", byEmail.Rule.Name, byIP.Rule.Name)
+	}
+	if err := s.limiter.Reset(ctx, byEmailIP); err != nil {
+		log.Printf("auth: no se pudo reiniciar la regla %s", byEmailIP.Rule.Name)
+	}
 }

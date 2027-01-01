@@ -4,6 +4,7 @@ import (
 	"context"
 	"finanzas-api/config"
 	"finanzas-api/internal/auth"
+	attemptspg "finanzas-api/internal/shared/attempts/postgres"
 	DataBase "finanzas-api/internal/shared/db"
 	"finanzas-api/internal/shared/email"
 	"finanzas-api/internal/shared/security"
@@ -73,6 +74,10 @@ func main() {
 	if err != nil {
 		log.Fatalf("Error configurando los códigos de verificación: %v", err)
 	}
+	limiter, err := attemptspg.NewLimiter(db, []byte(config.RateLimit.Key))
+	if err != nil {
+		log.Fatalf("Error configurando los topes de intentos: %v", err)
+	}
 	// El envío va en segundo plano: la respuesta HTTP no espera al SMTP (A5).
 	mailer := email.NewAsyncSender(email.NewSMTPSender(email.SMTPConfig{
 		Host:       config.SMTP.Host,
@@ -83,7 +88,7 @@ func main() {
 		RequireTLS: config.SMTP.RequireTLS,
 	}), email.DefaultAsyncTimeout)
 
-	authModule := auth.NewModule(db, hasher, dummyHash, security.NewSessionTokens())
+	authModule := auth.NewModule(db, hasher, dummyHash, security.NewSessionTokens(), limiter)
 
 	// users y verification se necesitan mutuamente: el registro (users)
 	// inicia la verificación y la confirmación (verification) marca el
@@ -93,9 +98,9 @@ func main() {
 	verifyModule := verification.NewVerificationModule(db, codes, mailer,
 		emailConfirmerFunc(func(ctx context.Context, userID uuid.UUID) error {
 			return userModule.Service.MarkEmailVerified(ctx, userID)
-		}))
+		}), limiter)
 	userModule = users.NewModule(db, hasher, verifyModule.Service,
-		hasher, emailChangeAdapter{verification: verifyModule.Service}, mailer, authModule.Service)
+		hasher, emailChangeAdapter{verification: verifyModule.Service}, mailer, authModule.Service, limiter)
 
 	authModule.RegisterRoutes(r)
 	userModule.RegisterRoutes(r, authModule.Guard())

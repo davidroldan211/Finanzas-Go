@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"finanzas-api/internal/shared/attempts"
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
 	"finanzas-api/internal/users/port/out"
@@ -22,6 +23,7 @@ type userService struct {
 	emailCodes out.EmailChangeVerifier
 	notifier   out.EmailChangeNotifier
 	sessions   out.SessionRevoker
+	limiter    out.AttemptLimiter
 	now        func() time.Time
 }
 
@@ -35,11 +37,13 @@ func NewUserService(
 	emailCodes out.EmailChangeVerifier,
 	notifier out.EmailChangeNotifier,
 	sessions out.SessionRevoker,
+	limiter out.AttemptLimiter,
 ) in.UserService {
 	return &userService{
 		repo: repo, hasher: hasher, starter: starter,
 		passwords: passwords, emailCodes: emailCodes, notifier: notifier, sessions: sessions,
-		now: time.Now,
+		limiter: limiter,
+		now:     time.Now,
 	}
 }
 
@@ -49,6 +53,9 @@ func NewUserService(
 // Orden (SPEC 01): validar datos y contraseña, hashear y solo después
 // consultar si el correo existe. Hashear antes iguala el costo de bcrypt
 // entre un correo nuevo y uno ya registrado (A5).
+//
+// Entre validar y hashear se cuenta el registro contra el tope por IP
+// (SPEC 05). Cuentan todos, también los de un correo que ya existe.
 //
 // Un correo ya registrado (también de un usuario eliminado) devuelve nil sin
 // guardar nada, igual que un registro nuevo. Una carrera entre dos registros
@@ -63,6 +70,10 @@ func NewUserService(
 func (s *userService) Create(ctx context.Context, cmd in.CreateUserCommand) error {
 	user, err := validateRegistration(cmd)
 	if err != nil {
+		return err
+	}
+
+	if err := s.limiter.Take(ctx, attempts.RegisterIP.For(attempts.IPSubject(cmd.ClientIP))); err != nil {
 		return err
 	}
 

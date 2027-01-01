@@ -41,10 +41,16 @@ func TestNewGormConfig_LogsQueriesWithoutValues(t *testing.T) {
 				t.Fatal("expected a connection error")
 			}
 
+			// Scan usa un registrador propio de GORM, con su propio filtro.
+			var count int
+			if err := tx.Raw("SELECT count(*) FROM users WHERE email = ?", email).Scan(&count).Error; err == nil {
+				t.Fatal("expected a connection error")
+			}
+
 			if strings.Contains(logs.String(), email) {
 				t.Errorf("log exposes a query value: %q", logs.String())
 			}
-			if !strings.Contains(logs.String(), "email = $1") {
+			if strings.Count(logs.String(), "email = $1") < 2 {
 				t.Errorf("expected parameterized SQL in log, got %q", logs.String())
 			}
 		})

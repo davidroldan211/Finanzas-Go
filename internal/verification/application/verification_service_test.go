@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"finanzas-api/internal/verification/domain"
+	"finanzas-api/internal/verification/port/in"
 
 	"github.com/google/uuid"
 )
@@ -36,6 +37,8 @@ type world struct {
 	confirmErr error
 
 	code string // lo que devuelve Generate
+
+	limits fakeLimiter // registra aparte, en limits_test.go
 }
 
 func (w *world) log(c string) { w.calls = append(w.calls, c) }
@@ -131,7 +134,7 @@ func newWorld() *world {
 }
 
 func newService(w *world) *verificationService {
-	svc := NewVerificationService(fakeRepo{w}, fakeLookup{w}, fakeCodes{w}, fakeSender{w}, fakeConfirmer{w}).(*verificationService)
+	svc := NewVerificationService(fakeRepo{w}, fakeLookup{w}, fakeCodes{w}, fakeSender{w}, fakeConfirmer{w}, &w.limits).(*verificationService)
 	svc.now = func() time.Time { return now }
 	return svc
 }
@@ -141,7 +144,7 @@ func newService(w *world) *verificationService {
 func TestConfirm_Success_OrderOfOperations(t *testing.T) {
 	w := newWorld()
 
-	if err := newService(w).Confirm(context.Background(), " Ana@Ejemplo.co ", "123456"); err != nil {
+	if err := newService(w).Confirm(context.Background(), in.ConfirmCommand{Email: " Ana@Ejemplo.co ", Code: "123456", ClientIP: testIP}); err != nil {
 		t.Fatalf("Confirm returned error: %v", err)
 	}
 
@@ -180,7 +183,7 @@ func TestConfirm_EveryBusinessFailureIsErrInvalidCode(t *testing.T) {
 			w := newWorld()
 			tc.setup(w)
 
-			err := newService(w).Confirm(context.Background(), tc.email, tc.code)
+			err := newService(w).Confirm(context.Background(), in.ConfirmCommand{Email: tc.email, Code: tc.code, ClientIP: testIP})
 
 			if !errors.Is(err, domain.ErrInvalidCode) {
 				t.Fatalf("expected ErrInvalidCode, got %v", err)
@@ -196,7 +199,7 @@ func TestConfirm_EveryBusinessFailureIsErrInvalidCode(t *testing.T) {
 
 func TestConfirm_MalformedCode_DoesNotSpendAttempts(t *testing.T) {
 	w := newWorld()
-	_ = newService(w).Confirm(context.Background(), testEmail, "abc")
+	_ = newService(w).Confirm(context.Background(), in.ConfirmCommand{Email: testEmail, Code: "abc", ClientIP: testIP})
 	if len(w.calls) != 0 {
 		t.Fatalf("expected no port calls for a malformed code, got %v", w.calls)
 	}
@@ -206,7 +209,7 @@ func TestConfirm_AttemptsExhaustedOnIncrement_RejectsCorrectCode(t *testing.T) {
 	w := newWorld()
 	w.incrementErr = domain.ErrAttemptsExhausted
 
-	err := newService(w).Confirm(context.Background(), testEmail, "123456")
+	err := newService(w).Confirm(context.Background(), in.ConfirmCommand{Email: testEmail, Code: "123456", ClientIP: testIP})
 
 	if !errors.Is(err, domain.ErrInvalidCode) {
 		t.Fatalf("expected ErrInvalidCode even with the right code, got %v", err)
@@ -220,7 +223,7 @@ func TestConfirm_AttemptsExhaustedOnIncrement_RejectsCorrectCode(t *testing.T) {
 
 func TestConfirm_WrongCodeStillCountsTheAttempt(t *testing.T) {
 	w := newWorld()
-	_ = newService(w).Confirm(context.Background(), testEmail, "000000")
+	_ = newService(w).Confirm(context.Background(), in.ConfirmCommand{Email: testEmail, Code: "000000", ClientIP: testIP})
 	if w.verification.Attempts != 1 {
 		t.Fatalf("expected the failed attempt to be counted, got %d", w.verification.Attempts)
 	}
@@ -237,7 +240,7 @@ func TestConfirm_InfraErrorsPropagate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld()
 			setup(w)
-			if err := newService(w).Confirm(context.Background(), testEmail, "123456"); !errors.Is(err, boom) {
+			if err := newService(w).Confirm(context.Background(), in.ConfirmCommand{Email: testEmail, Code: "123456", ClientIP: testIP}); !errors.Is(err, boom) {
 				t.Fatalf("expected infra error to propagate, got %v", err)
 			}
 		})
@@ -252,7 +255,7 @@ func TestConfirm_MarkUsedFails_StillNilAndLogsWithoutEmailOrCode(t *testing.T) {
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(prev); log.SetFlags(prevFlags) })
 
-	if err := newService(w).Confirm(context.Background(), testEmail, "123456"); err != nil {
+	if err := newService(w).Confirm(context.Background(), in.ConfirmCommand{Email: testEmail, Code: "123456", ClientIP: testIP}); err != nil {
 		t.Fatalf("expected nil once the email is verified, got %v", err)
 	}
 	if out := buf.String(); out == "" || strings.Contains(out, testEmail) || strings.Contains(out, "123456") {
@@ -279,7 +282,7 @@ func TestResend_SilentCases_DoNotSend(t *testing.T) {
 			w := newWorld()
 			tc.setup(w)
 
-			if err := newService(w).Resend(context.Background(), tc.email); err != nil {
+			if err := newService(w).Resend(context.Background(), in.ResendCommand{Email: tc.email, ClientIP: testIP}); err != nil {
 				t.Fatalf("expected nil, got %v", err)
 			}
 			if w.sendCount != 0 || w.upserted != nil {
@@ -293,7 +296,7 @@ func TestResend_AfterCooldown_ReplacesCodeAndSends(t *testing.T) {
 	w := newWorld()
 	oldHash := w.verification.CodeHash
 
-	if err := newService(w).Resend(context.Background(), testEmail); err != nil {
+	if err := newService(w).Resend(context.Background(), in.ResendCommand{Email: testEmail, ClientIP: testIP}); err != nil {
 		t.Fatalf("Resend returned error: %v", err)
 	}
 	if w.upserted == nil || w.upserted.CodeHash == oldHash || w.upserted.ID != w.verification.ID {
@@ -309,7 +312,7 @@ func TestResend_WithoutPreviousCode_CreatesOne(t *testing.T) {
 	w := newWorld()
 	w.verification = nil
 
-	if err := newService(w).Resend(context.Background(), testEmail); err != nil {
+	if err := newService(w).Resend(context.Background(), in.ResendCommand{Email: testEmail, ClientIP: testIP}); err != nil {
 		t.Fatalf("Resend returned error: %v", err)
 	}
 	if w.upserted == nil || w.upserted.UserID != userID || w.upserted.Purpose != domain.PurposeEmailVerification {

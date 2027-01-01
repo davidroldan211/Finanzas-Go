@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
@@ -38,6 +40,9 @@ func Abort(c *gin.Context, err error) {
 		// %q escapa los saltos de línea: la ruta y el error pueden traer
 		// datos del cliente, que no deben crear líneas de log falsas.
 		log.Printf("httpx: %s %q -> %q", c.Request.Method, c.Request.URL.Path, app.Err)
+	}
+	if app.RetryAfter > 0 {
+		c.Header("Retry-After", strconv.FormatInt(ceilDiv(app.RetryAfter, time.Second), 10))
 	}
 	c.AbortWithStatusJSON(app.Status, errorBody{Error: app})
 }

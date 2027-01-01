@@ -1,11 +1,21 @@
 package DataBase
 
 import (
+	"context"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
+
+// init cubre las consultas que terminan en Scan: GORM las registra con otro
+// logger interno que ignora ParameterizedQueries y, por defecto, escribe los
+// valores. El filtro es global en GORM, así que se fija una sola vez.
+func init() {
+	logger.RecorderParamsFilter = func(_ context.Context, sql string, _ ...any) (string, []any) {
+		return sql, nil
+	}
+}
 
 // newGormConfig configura GORM con el mismo logger que trae por defecto,
 // salvo que registra el SQL con marcadores ($1, $2...) y nunca con los

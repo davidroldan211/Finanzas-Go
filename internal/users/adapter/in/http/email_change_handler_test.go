@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"finanzas-api/internal/httpx"
+	"finanzas-api/internal/shared/attempts"
 	"finanzas-api/internal/users/application"
 	"finanzas-api/internal/users/domain"
 
@@ -34,6 +36,8 @@ type changePorts struct {
 	changeErr             error
 	starts, sent, notices int
 	kept                  uuid.UUID
+	takeErr               error
+	subjects              []string
 	savedEmail            string
 }
 
@@ -74,10 +78,18 @@ func (p *changePorts) RevokeOthers(ctx context.Context, userID, keepSessionID uu
 	return nil
 }
 
+func (p *changePorts) Take(ctx context.Context, keys ...attempts.Key) error {
+	for _, k := range keys {
+		p.subjects = append(p.subjects, k.Subject)
+	}
+	return p.takeErr
+}
+func (p *changePorts) GiveBack(ctx context.Context, keys ...attempts.Key) error { return nil }
+
 // post envía la petición como userID con role; userID vacío simula que el
 // guard no dejó identidad.
 func (p *changePorts) post(path, body, userID, role string) (int, string) {
-	svc := application.NewUserService(p, fakeHasher{}, noopStarter{}, p, p, p, p)
+	svc := application.NewUserService(p, fakeHasher{}, noopStarter{}, p, p, p, p, p)
 	r := gin.New()
 	SetupUserRoutes(r, NewUserHandler(svc), func(roles ...string) gin.HandlerFunc {
 		return func(c *gin.Context) {
@@ -178,6 +190,8 @@ func TestEmailChange_ErrorResponses(t *testing.T) {
 		{"correo inválido", &changePorts{}, changePath, `{"new_email":"nueva","current_password":"rio-cometa-azul"}`, self, "user", 422, `"new_email"`},
 		{"correo igual al actual", &changePorts{}, changePath, `{"new_email":"A@B.com","current_password":"rio-cometa-azul"}`, self, "user", 422, "ese ya es tu correo"},
 		{"antes de 60 segundos", &changePorts{startErr: domain.ErrEmailChangeTooSoon}, changePath, changeBody, self, "user", 429, "Espera un minuto"},
+		{"tope de intentos", &changePorts{takeErr: &attempts.LimitError{RetryAfter: time.Minute}}, changePath, changeBody, self, "user", 429, `"rate_limited"`},
+		{"tope de intentos al confirmar", &changePorts{takeErr: &attempts.LimitError{RetryAfter: time.Minute}}, changePath + "/confirm", confirmBody, self, "user", 429, `"rate_limited"`},
 		{"error interno", &changePorts{startErr: errors.New("detalle privado")}, changePath, changeBody, self, "user", 500, `"internal_error"`},
 	}
 	for _, tc := range cases {
@@ -193,5 +207,16 @@ func TestEmailChange_ErrorResponses(t *testing.T) {
 				t.Fatalf("nothing must be sent or saved, got %+v", tc.ports)
 			}
 		})
+	}
+}
+
+// Las dos rutas cuentan con la IP de la conexión (httptest usa 192.0.2.1).
+func TestEmailChange_PassesTheClientIP(t *testing.T) {
+	for path, body := range map[string]string{changePath: changeBody, changePath + "/confirm": confirmBody} {
+		p := &changePorts{}
+		p.postSelf(path, body)
+		if !slices.Contains(p.subjects, "192.0.2.1") {
+			t.Errorf("%s: expected the client IP among the counted subjects, got %v", path, p.subjects)
+		}
 	}
 }

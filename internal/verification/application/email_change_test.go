@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"finanzas-api/internal/verification/domain"
+	"finanzas-api/internal/verification/port/in"
 
 	"github.com/google/uuid"
 )
@@ -185,7 +186,7 @@ func TestCodes_DoNotCrossPurposes(t *testing.T) {
 	t.Run("código de cambio de correo en registro", func(t *testing.T) {
 		w := newEmailChangeWorld()
 		w.target.Verified = false // para llegar hasta la búsqueda del código
-		if err := newService(w).Confirm(context.Background(), testEmail, "123456"); !errors.Is(err, domain.ErrInvalidCode) {
+		if err := newService(w).Confirm(context.Background(), in.ConfirmCommand{Email: testEmail, Code: "123456", ClientIP: testIP}); !errors.Is(err, domain.ErrInvalidCode) {
 			t.Fatalf("expected ErrInvalidCode, got %v", err)
 		}
 		if w.confirmed != uuid.Nil {

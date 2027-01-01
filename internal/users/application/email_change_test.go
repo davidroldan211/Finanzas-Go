@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"finanzas-api/internal/shared/attempts"
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
 
@@ -36,6 +37,11 @@ type changeWorld struct {
 	savedAt      time.Time
 	noticeTo     string
 	keptSession  uuid.UUID
+
+	limitOn  string // regla que está en su tope
+	takeErr  error  // falla del limitador
+	backErr  error
+	subjects []string
 }
 
 func (w *changeWorld) log(c string) { w.calls = append(w.calls, c) }
@@ -72,6 +78,30 @@ func (w *changeWorld) RevokeOthers(ctx context.Context, userID, keepSessionID uu
 	return w.revokeErr
 }
 
+// Take y GiveBack registran las reglas, para comprobar el orden.
+func (w *changeWorld) Take(ctx context.Context, keys ...attempts.Key) error {
+	w.log("take:" + ruleNames(keys))
+	for _, k := range keys {
+		w.subjects = append(w.subjects, k.Subject)
+		if k.Rule.Name == w.limitOn {
+			return &attempts.LimitError{RetryAfter: time.Minute}
+		}
+	}
+	return w.takeErr
+}
+func (w *changeWorld) GiveBack(ctx context.Context, keys ...attempts.Key) error {
+	w.log("back:" + ruleNames(keys))
+	return w.backErr
+}
+
+func ruleNames(keys []attempts.Key) string {
+	names := make([]string, 0, len(keys))
+	for _, k := range keys {
+		names = append(names, k.Rule.Name)
+	}
+	return strings.Join(names, "+")
+}
+
 func newChangeWorld() *changeWorld {
 	return &changeWorld{user: &domain.User{
 		ID: uuid.New(), Email: oldEmail, FirstName: "Ana", LastName: "Pérez",
@@ -105,7 +135,7 @@ func (w *changeWorld) service() *userService {
 			return nil
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{}, w, w, w, w).(*userService)
+	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{}, w, w, w, w, w).(*userService)
 	svc.now = func() time.Time { return changeNow }
 	return svc
 }
@@ -119,12 +149,12 @@ func (w *changeWorld) self() in.Actor {
 
 func (w *changeWorld) request(actor in.Actor, newEmail, password string) error {
 	return w.service().RequestEmailChange(context.Background(), actor, in.RequestEmailChangeCommand{
-		UserID: w.user.ID, NewEmail: newEmail, CurrentPassword: password,
+		UserID: w.user.ID, NewEmail: newEmail, CurrentPassword: password, ClientIP: testIP,
 	})
 }
 
 func (w *changeWorld) confirm(actor in.Actor) error {
-	return w.service().ConfirmEmailChange(context.Background(), actor, in.ConfirmEmailChangeCommand{UserID: w.user.ID, Code: "123456"})
+	return w.service().ConfirmEmailChange(context.Background(), actor, in.ConfirmEmailChangeCommand{UserID: w.user.ID, Code: "123456", ClientIP: testIP})
 }
 
 func (w *changeWorld) assertCalls(t *testing.T, want string) {
@@ -199,7 +229,7 @@ func TestRequestEmailChange_FreeAndTakenDifferOnlyInDelivery(t *testing.T) {
 			t.Fatalf("taken=%v: expected nil, got %v", taken, err)
 		}
 		// Sin "change" ni "update": pedir el cambio no toca al usuario (C3).
-		w.assertCalls(t, "find,password,exists,start")
+		w.assertCalls(t, "find,take:password.user,password,back:password.user,take:code_request.account+code_request.ip,exists,start")
 		if w.startedEmail != pendingEmail || w.delivered == taken {
 			t.Fatalf("taken=%v: got email=%q deliver=%v", taken, w.startedEmail, w.delivered)
 		}
@@ -224,7 +254,7 @@ func TestRequestEmailChange_WrongPassword_StopsBeforeLookingAtTheEmail(t *testin
 		if err := w.request(w.self(), newEmail, "otra frase distinta"); !errors.Is(err, domain.ErrInvalidPassword) {
 			t.Fatalf("expected ErrInvalidPassword, got %v", err)
 		}
-		w.assertCalls(t, "find,password")
+		w.assertCalls(t, "find,take:password.user,password")
 	}
 }
 
@@ -235,7 +265,7 @@ func TestRequestEmailChange_InvalidOrSameEmail(t *testing.T) {
 		if err := w.request(w.self(), newEmail, currentPlain); !errors.As(err, &ve) || ve.Fields["new_email"] == "" {
 			t.Fatalf("%q: expected a new_email error, got %v", newEmail, err)
 		}
-		w.assertCalls(t, "find,password")
+		w.assertCalls(t, "find,take:password.user,password,back:password.user")
 	}
 }
 
@@ -248,7 +278,7 @@ func TestConfirmEmailChange_SavesProvenEmailThenNotifiesPreviousOne(t *testing.T
 		t.Fatalf("ConfirmEmailChange returned error: %v", err)
 	}
 
-	w.assertCalls(t, "find,confirm,revoke-others,change,notice")
+	w.assertCalls(t, "find,take:code_confirm.account+code_confirm.ip,confirm,back:code_confirm.account+code_confirm.ip,revoke-others,change,notice")
 	if w.savedEmail != pendingEmail || !w.savedAt.Equal(changeNow) {
 		t.Fatalf("expected the proven email verified now, got %q at %v", w.savedEmail, w.savedAt)
 	}
@@ -268,10 +298,10 @@ func TestConfirmEmailChange_Failures(t *testing.T) {
 		want  error
 		calls string
 	}{
-		{"código inválido", func(w *changeWorld) { w.confirmErr = domain.ErrInvalidEmailCode }, domain.ErrInvalidEmailCode, "find,confirm"},
-		{"correo ocupado entretanto", func(w *changeWorld) { w.changeErr = domain.ErrEmailTaken }, domain.ErrInvalidEmailCode, "find,confirm,revoke-others,change"},
-		{"no se pudieron cerrar las demás sesiones", func(w *changeWorld) { w.revokeErr = boom }, boom, "find,confirm,revoke-others"},
-		{"falla de la base", func(w *changeWorld) { w.changeErr = boom }, boom, "find,confirm,revoke-others,change"},
+		{"código inválido", func(w *changeWorld) { w.confirmErr = domain.ErrInvalidEmailCode }, domain.ErrInvalidEmailCode, "find,take:code_confirm.account+code_confirm.ip,confirm"},
+		{"correo ocupado entretanto", func(w *changeWorld) { w.changeErr = domain.ErrEmailTaken }, domain.ErrInvalidEmailCode, "find,take:code_confirm.account+code_confirm.ip,confirm,back:code_confirm.account+code_confirm.ip,revoke-others,change"},
+		{"no se pudieron cerrar las demás sesiones", func(w *changeWorld) { w.revokeErr = boom }, boom, "find,take:code_confirm.account+code_confirm.ip,confirm,back:code_confirm.account+code_confirm.ip,revoke-others"},
+		{"falla de la base", func(w *changeWorld) { w.changeErr = boom }, boom, "find,take:code_confirm.account+code_confirm.ip,confirm,back:code_confirm.account+code_confirm.ip,revoke-others,change"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

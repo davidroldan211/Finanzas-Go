@@ -136,7 +136,7 @@ func (r *stubRevoker) RevokeOthers(ctx context.Context, userID, keepSessionID uu
 // newTestService arma el servicio sin los puertos del cambio de correo:
 // esos casos de uso se prueban en email_change_test.go.
 func newTestService(repo out.UserRepository, hasher out.PasswordHasher, starter out.EmailVerificationStarter) in.UserService {
-	return NewUserService(repo, hasher, starter, nil, nil, nil, &stubRevoker{})
+	return NewUserService(repo, hasher, starter, nil, nil, nil, &stubRevoker{}, &stubLimiter{})
 }
 
 func TestCreate_HashesPassword_NeverStoresPlainText(t *testing.T) {

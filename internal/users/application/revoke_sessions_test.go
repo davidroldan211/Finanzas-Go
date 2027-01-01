@@ -34,7 +34,7 @@ func revokeWorld(t *testing.T, revokeErr error) (svc in.UserService, target *dom
 			}
 		}
 	})
-	svc = NewUserService(repo, &stubPasswordHasher{}, &stubStarter{}, nil, nil, nil, revoker)
+	svc = NewUserService(repo, &stubPasswordHasher{}, &stubStarter{}, nil, nil, nil, revoker, &stubLimiter{})
 	return svc, target, in.Actor{ID: uuid.New(), Role: domain.RoleAdmin}, calls
 }
 

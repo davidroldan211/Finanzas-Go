@@ -18,6 +18,8 @@ func setValidEnv(t *testing.T) {
 	t.Setenv("SMTP_USERNAME", "")
 	t.Setenv("SMTP_PASSWORD", "")
 	t.Setenv("VERIFICATION_CODE_KEY", strings.Repeat("k", MinVerificationCodeKeyBytes))
+	t.Setenv("RATE_LIMIT_KEY", strings.Repeat("r", MinRateLimitKeyBytes))
+	t.Setenv("TRUSTED_PROXIES", "")
 }
 
 func TestFromEnv_Valid(t *testing.T) {
@@ -44,6 +46,9 @@ func TestFromEnv_RequiredValues(t *testing.T) {
 	}{
 		{"sin VERIFICATION_CODE_KEY", "VERIFICATION_CODE_KEY", "", ErrMissingCodeKey},
 		{"VERIFICATION_CODE_KEY de 31 bytes", "VERIFICATION_CODE_KEY", strings.Repeat("k", MinVerificationCodeKeyBytes-1), ErrShortCodeKey},
+		{"sin RATE_LIMIT_KEY", "RATE_LIMIT_KEY", "", ErrMissingRateKey},
+		{"RATE_LIMIT_KEY de 31 bytes", "RATE_LIMIT_KEY", strings.Repeat("r", MinRateLimitKeyBytes-1), ErrShortRateKey},
+		{"producción sin TRUSTED_PROXIES", "APP_ENV", "production", ErrMissingProxies},
 		{"sin SMTP_HOST", "SMTP_HOST", "", ErrMissingSMTP},
 		{"sin SMTP_PORT", "SMTP_PORT", "", ErrMissingSMTP},
 		{"SMTP_PORT no numérico", "SMTP_PORT", "veinticinco", ErrMissingSMTP},
@@ -76,6 +81,7 @@ func TestFromEnv_RequireTLSOnlyOffInDevelopment(t *testing.T) {
 		t.Run(env, func(t *testing.T) {
 			setValidEnv(t)
 			t.Setenv("APP_ENV", env)
+			t.Setenv("TRUSTED_PROXIES", "none") // obligatoria en producción
 
 			cfg, err := fromEnv()
 			if err != nil {
@@ -91,9 +97,10 @@ func TestFromEnv_RequireTLSOnlyOffInDevelopment(t *testing.T) {
 // Regresión: cmd/migrate solo lee la base, así que readEnv no puede exigir
 // el SMTP ni la clave de los códigos (el job Migraciones no los define).
 func TestReadEnv_DatabaseWithoutServerSecrets(t *testing.T) {
-	for _, key := range []string{"VERIFICATION_CODE_KEY", "SMTP_HOST", "SMTP_PORT", "SMTP_FROM"} {
+	for _, key := range []string{"VERIFICATION_CODE_KEY", "RATE_LIMIT_KEY", "TRUSTED_PROXIES", "SMTP_HOST", "SMTP_PORT", "SMTP_FROM"} {
 		t.Setenv(key, "")
 	}
+	t.Setenv("APP_ENV", "production")
 	t.Setenv("DB_HOST", "db.local")
 	t.Setenv("DB_PORT", "5433")
 	t.Setenv("DB_NAME", "finanzas_test")
@@ -123,5 +130,32 @@ func TestFromEnv_IgnoresLegacyTokenVariables(t *testing.T) {
 	}
 	if !reflect.DeepEqual(without, with) {
 		t.Fatal("JWT_* must not change the configuration")
+	}
+}
+
+func TestFromEnv_TrustedProxies(t *testing.T) {
+	cases := []struct {
+		name, env, value string
+		want             []string
+	}{
+		{"desarrollo sin definir", "development", "", nil},
+		{"producción, tráfico directo", "production", "none", nil},
+		{"none sin importar mayúsculas", "production", " None ", nil},
+		{"producción con proxies", "production", "10.0.0.1, 10.1.0.0/16", []string{"10.0.0.1", "10.1.0.0/16"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setValidEnv(t)
+			t.Setenv("APP_ENV", tc.env)
+			t.Setenv("TRUSTED_PROXIES", tc.value)
+
+			cfg, err := fromEnv()
+			if err != nil {
+				t.Fatalf("fromEnv returned error: %v", err)
+			}
+			if !reflect.DeepEqual(cfg.Server.TrustedProxies, tc.want) {
+				t.Fatalf("expected %v, got %v", tc.want, cfg.Server.TrustedProxies)
+			}
+		})
 	}
 }

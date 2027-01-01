@@ -20,12 +20,13 @@ type CreateUserRequest struct {
 	Password  string `json:"password" binding:"required"`
 }
 
-func (r CreateUserRequest) toCommand() in.CreateUserCommand {
+func (r CreateUserRequest) toCommand(clientIP string) in.CreateUserCommand {
 	return in.CreateUserCommand{
 		Email:     r.Email,
 		FirstName: r.FirstName,
 		LastName:  r.LastName,
 		Password:  r.Password,
+		ClientIP:  clientIP,
 	}
 }
 
