@@ -16,15 +16,17 @@ import (
 )
 
 type userService struct {
-	repo       out.UserRepository
-	hasher     out.PasswordHasher
-	starter    out.EmailVerificationStarter
-	passwords  out.PasswordVerifier
-	emailCodes out.EmailChangeVerifier
-	notifier   out.EmailChangeNotifier
-	sessions   out.SessionRevoker
-	limiter    out.AttemptLimiter
-	now        func() time.Time
+	repo          out.UserRepository
+	hasher        out.PasswordHasher
+	starter       out.EmailVerificationStarter
+	passwords     out.PasswordVerifier
+	emailCodes    out.EmailChangeVerifier
+	notifier      out.EmailChangeNotifier
+	resetCodes    out.PasswordResetVerifier
+	resetNotifier out.PasswordChangeNotifier
+	sessions      out.SessionRevoker
+	limiter       out.AttemptLimiter
+	now           func() time.Time
 }
 
 // NewUserService construye el puerto de entrada in.UserService. Depende
@@ -36,12 +38,15 @@ func NewUserService(
 	passwords out.PasswordVerifier,
 	emailCodes out.EmailChangeVerifier,
 	notifier out.EmailChangeNotifier,
+	resetCodes out.PasswordResetVerifier,
+	resetNotifier out.PasswordChangeNotifier,
 	sessions out.SessionRevoker,
 	limiter out.AttemptLimiter,
 ) in.UserService {
 	return &userService{
 		repo: repo, hasher: hasher, starter: starter,
 		passwords: passwords, emailCodes: emailCodes, notifier: notifier, sessions: sessions,
+		resetCodes: resetCodes, resetNotifier: resetNotifier,
 		limiter: limiter,
 		now:     time.Now,
 	}

@@ -28,13 +28,14 @@ func (l *stubLimiter) Take(ctx context.Context, keys ...attempts.Key) error {
 	return l.err
 }
 func (l *stubLimiter) GiveBack(ctx context.Context, keys ...attempts.Key) error { return nil }
+func (l *stubLimiter) Reset(ctx context.Context, key attempts.Key) error        { return nil }
 
 // --- Registro ---
 
 func register(l *stubLimiter, email string) (hashed bool, repo *stubUserRepository, err error) {
 	repo = &stubUserRepository{}
 	hasher := &stubPasswordHasher{hashFunc: func(string) (string, error) { hashed = true; return "h", nil }}
-	svc := NewUserService(repo, hasher, &stubStarter{}, nil, nil, nil, nil, l)
+	svc := NewUserService(repo, hasher, &stubStarter{}, nil, nil, nil, nil, nil, nil, l)
 	err = svc.Create(context.Background(), in.CreateUserCommand{
 		Email: email, FirstName: "Ana", LastName: "Pérez", Password: acceptedPlain, ClientIP: testIP,
 	})

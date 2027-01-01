@@ -100,7 +100,8 @@ func main() {
 			return userModule.Service.MarkEmailVerified(ctx, userID)
 		}), limiter)
 	userModule = users.NewModule(db, hasher, verifyModule.Service,
-		hasher, emailChangeAdapter{verification: verifyModule.Service}, mailer, authModule.Service, limiter)
+		hasher, emailChangeAdapter{verification: verifyModule.Service}, mailer,
+		passwordResetAdapter{verification: verifyModule.Service}, mailer, authModule.Service, limiter)
 
 	authModule.RegisterRoutes(r)
 	userModule.RegisterRoutes(r, authModule.Guard())

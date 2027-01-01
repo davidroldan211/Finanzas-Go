@@ -214,6 +214,109 @@ func TestSendEmailChangedNotice_SameProtectionsAsCode(t *testing.T) {
 	}
 }
 
+// deliveredMail envía un correo contra el servidor falso y devuelve el
+// destinatario pedido al servidor, el asunto decodificado y el cuerpo.
+func deliveredMail(t *testing.T, send func(*SMTPSender) error) (commands []string, subject, body string) {
+	t.Helper()
+	srv := startFakeSMTP(t, false)
+	s := NewSMTPSender(SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "no-responder@ejemplo.co"})
+
+	if err := send(s); err != nil {
+		t.Fatalf("send returned error: %v", err)
+	}
+	srv.wait(t)
+
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	header, body, ok := strings.Cut(srv.data, "\r\n\r\n")
+	if !ok {
+		t.Fatalf("expected headers and body, got:\n%s", srv.data)
+	}
+	encoded := ""
+	for _, line := range strings.Split(header, "\r\n") {
+		if v, found := strings.CutPrefix(line, "Subject: "); found {
+			encoded = v
+		}
+	}
+	subject, err := new(mime.WordDecoder).DecodeHeader(encoded)
+	if err != nil {
+		t.Fatalf("decode subject %q: %v", encoded, err)
+	}
+	return srv.commands, subject, body
+}
+
+func TestSendPasswordResetCode_DeliversFixedText(t *testing.T) {
+	commands, subject, body := deliveredMail(t, func(s *SMTPSender) error {
+		return s.SendPasswordResetCode(context.Background(), "ana@ejemplo.co", "042042")
+	})
+
+	if !containsLine(commands, "RCPT TO:<ana@ejemplo.co>") {
+		t.Fatalf("unexpected recipient, got %v", commands)
+	}
+	if subject != "Tu código para cambiar la contraseña de Finanzas-Go" {
+		t.Fatalf("unexpected subject %q", subject)
+	}
+	const want = "Tu código para cambiar la contraseña de Finanzas-Go es:\r\n\r\n" +
+		"    042042\r\n\r\n" +
+		"Vence en 15 minutos y solo sirve una vez.\r\n\r\n" +
+		"Si no lo pediste, ignora este correo y no compartas el código con nadie: tu contraseña no cambia.\r\n"
+	if body != want {
+		t.Fatalf("unexpected body:\n%q\nwant:\n%q", body, want)
+	}
+}
+
+func TestSendPasswordChangedNotice_DeliversFixedText(t *testing.T) {
+	commands, subject, body := deliveredMail(t, func(s *SMTPSender) error {
+		return s.SendPasswordChangedNotice(context.Background(), "ana@ejemplo.co")
+	})
+
+	if !containsLine(commands, "RCPT TO:<ana@ejemplo.co>") {
+		t.Fatalf("unexpected recipient, got %v", commands)
+	}
+	if subject != "Tu contraseña de Finanzas-Go cambió" {
+		t.Fatalf("unexpected subject %q", subject)
+	}
+	// El texto exacto también asegura que el aviso no lleva ningún código.
+	const want = "La contraseña de tu usuario de Finanzas-Go cambió y se cerraron todas las sesiones.\r\n\r\n" +
+		"Si no fuiste tú, alguien más tiene acceso a tu correo.\r\n"
+	if body != want {
+		t.Fatalf("unexpected body:\n%q\nwant:\n%q", body, want)
+	}
+}
+
+func TestSendPasswordMails_SameProtectionsAsCode(t *testing.T) {
+	mails := map[string]func(s *SMTPSender, to string) error{
+		"código": func(s *SMTPSender, to string) error {
+			return s.SendPasswordResetCode(context.Background(), to, "042042")
+		},
+		"aviso": func(s *SMTPSender, to string) error {
+			return s.SendPasswordChangedNotice(context.Background(), to)
+		},
+	}
+	for name, send := range mails {
+		t.Run(name, func(t *testing.T) {
+			// Port 1 no tiene servidor: si intentara conectar, el error sería
+			// de dial.
+			local := SMTPConfig{Host: "127.0.0.1", Port: 1, From: "no-responder@ejemplo.co"}
+			err := send(NewSMTPSender(local), "ana@ejemplo.co\r\nBcc: otro@ejemplo.co")
+			if !errors.Is(err, ErrHeaderInjection) {
+				t.Fatalf("expected ErrHeaderInjection without connecting, got %v", err)
+			}
+
+			remote := SMTPConfig{Host: "smtp.ejemplo.co", Port: 25, From: "no-responder@ejemplo.co"}
+			if err := send(NewSMTPSender(remote), "ana@ejemplo.co"); !errors.Is(err, ErrPlaintextRemote) {
+				t.Fatalf("expected ErrPlaintextRemote, got %v", err)
+			}
+
+			srv := startFakeSMTP(t, false)
+			tls := SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "no-responder@ejemplo.co", RequireTLS: true}
+			if err := send(NewSMTPSender(tls), "ana@ejemplo.co"); !errors.Is(err, ErrSTARTTLSRequired) {
+				t.Fatalf("expected ErrSTARTTLSRequired, got %v", err)
+			}
+		})
+	}
+}
+
 func TestSendVerificationCode_RequireTLS_FailsWithoutSTARTTLS(t *testing.T) {
 	srv := startFakeSMTP(t, false)
 	s := NewSMTPSender(SMTPConfig{Host: "127.0.0.1", Port: srv.port(), From: "no-responder@ejemplo.co", RequireTLS: true})

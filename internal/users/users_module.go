@@ -25,6 +25,8 @@ type Module struct {
 //     del correo de un usuario nuevo;
 //   - emailCodes es el adaptador de main sobre verification y notifier el
 //     envío de correo, ambos para el cambio de correo (SPEC 03);
+//   - resetCodes es el adaptador de main sobre verification y resetNotifier
+//     el envío de correo, ambos para recuperar la contraseña (SPEC 06);
 //   - sessions es el servicio de auth, que cierra sesiones (SPEC 04);
 //   - limiter aplica los topes de intentos (SPEC 05).
 func NewModule(
@@ -34,11 +36,13 @@ func NewModule(
 	passwords out.PasswordVerifier,
 	emailCodes out.EmailChangeVerifier,
 	notifier out.EmailChangeNotifier,
+	resetCodes out.PasswordResetVerifier,
+	resetNotifier out.PasswordChangeNotifier,
 	sessions out.SessionRevoker,
 	limiter out.AttemptLimiter,
 ) *Module {
 	repo := postgres.NewUserPostgresRepository(db)
-	svc := application.NewUserService(repo, hasher, starter, passwords, emailCodes, notifier, sessions, limiter)
+	svc := application.NewUserService(repo, hasher, starter, passwords, emailCodes, notifier, resetCodes, resetNotifier, sessions, limiter)
 	handler := userhttp.NewUserHandler(svc)
 
 	return &Module{

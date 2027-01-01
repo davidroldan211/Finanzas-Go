@@ -14,9 +14,9 @@ import (
 // (p.ej. adapter/out/postgres).
 type UserRepository interface {
 	Save(ctx context.Context, u *domain.User) error
-	// Update guarda los cambios de un usuario no eliminado, salvo el correo:
-	// para eso está ChangeEmail. Devuelve domain.ErrUserNotFound si no hay
-	// un usuario vigente con ese ID.
+	// Update guarda los cambios de un usuario no eliminado, salvo el correo y
+	// la contraseña: para eso están ChangeEmail y SetPassword. Devuelve
+	// domain.ErrUserNotFound si no hay un usuario vigente con ese ID.
 	Update(ctx context.Context, u *domain.User) error
 	FindByID(ctx context.Context, id uuid.UUID) (*domain.User, error)
 	FindByEmail(ctx context.Context, email string) (*domain.User, error)
@@ -28,4 +28,9 @@ type UserRepository interface {
 	// domain.ErrEmailTaken si otro usuario ya tiene ese correo y
 	// domain.ErrUserNotFound si no hay un usuario vigente con ese ID.
 	ChangeEmail(ctx context.Context, id uuid.UUID, email string, verifiedAt time.Time) error
+	// SetPassword escribe la contraseña y, solo si estaba en NULL,
+	// email_verified_at, en una sola sentencia (SPEC 06). Solo de un usuario
+	// activo y no eliminado; si no, domain.ErrUserNotFound. Es la única
+	// escritura de la contraseña de un usuario existente.
+	SetPassword(ctx context.Context, id uuid.UUID, hash string, verifiedAt time.Time) error
 }

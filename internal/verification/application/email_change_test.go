@@ -174,8 +174,8 @@ func TestConfirmEmailChange_CodeUsedConcurrently_IsErrInvalidCode(t *testing.T) 
 	}
 }
 
-// Un código de un propósito no sirve para el otro (C8), aunque el usuario
-// y los dígitos sean los correctos.
+// Un código de un propósito no sirve para otro (SPEC 03, C8; SPEC 06, C5),
+// aunque el usuario y los dígitos sean los correctos.
 func TestCodes_DoNotCrossPurposes(t *testing.T) {
 	t.Run("código de registro en cambio de correo", func(t *testing.T) {
 		w := newWorld()
@@ -191,6 +191,35 @@ func TestCodes_DoNotCrossPurposes(t *testing.T) {
 		}
 		if w.confirmed != uuid.Nil {
 			t.Fatal("the email must not be marked as verified")
+		}
+	})
+	t.Run("código de recuperación en registro", func(t *testing.T) {
+		w := newResetWorld()
+		w.target.Verified = false // para llegar hasta la búsqueda del código
+		if err := newService(w).Confirm(context.Background(), in.ConfirmCommand{Email: testEmail, Code: "123456", ClientIP: testIP}); !errors.Is(err, domain.ErrInvalidCode) {
+			t.Fatalf("expected ErrInvalidCode, got %v", err)
+		}
+		if w.confirmed != uuid.Nil {
+			t.Fatal("the email must not be marked as verified")
+		}
+	})
+	t.Run("código de recuperación en cambio de correo", func(t *testing.T) {
+		w := newResetWorld()
+		if _, err := newService(w).ConfirmEmailChange(context.Background(), userID, "123456"); !errors.Is(err, domain.ErrInvalidCode) {
+			t.Fatalf("expected ErrInvalidCode, got %v", err)
+		}
+	})
+	t.Run("código de registro en recuperación", func(t *testing.T) {
+		w := newWorld()
+		if _, err := newService(w).CheckPasswordReset(context.Background(), userID, testEmail, "123456"); !errors.Is(err, domain.ErrInvalidCode) {
+			t.Fatalf("expected ErrInvalidCode, got %v", err)
+		}
+	})
+	t.Run("código de cambio de correo en recuperación", func(t *testing.T) {
+		w := newEmailChangeWorld()
+		// Con el correo pendiente, solo el propósito impide que sirva.
+		if _, err := newService(w).CheckPasswordReset(context.Background(), userID, pendingEmail, "123456"); !errors.Is(err, domain.ErrInvalidCode) {
+			t.Fatalf("expected ErrInvalidCode, got %v", err)
 		}
 	})
 }

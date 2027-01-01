@@ -15,6 +15,8 @@ const DefaultAsyncTimeout = 10 * time.Second
 type mailSender interface {
 	SendVerificationCode(ctx context.Context, to, code string) error
 	SendEmailChangedNotice(ctx context.Context, to string) error
+	SendPasswordResetCode(ctx context.Context, to, code string) error
+	SendPasswordChangedNotice(ctx context.Context, to string) error
 }
 
 // AsyncSender decora un mailSender para que el envío no bloquee la
@@ -47,6 +49,25 @@ func (a *AsyncSender) SendVerificationCode(ctx context.Context, to, code string)
 func (a *AsyncSender) SendEmailChangedNotice(ctx context.Context, to string) error {
 	a.background(ctx, "el aviso de cambio de correo", to, "", func(ctx context.Context) error {
 		return a.inner.SendEmailChangedNotice(ctx, to)
+	})
+	return nil
+}
+
+// SendPasswordResetCode lanza el envío y devuelve nil sin esperar. Si el
+// envío falla, el error se registra sin el destinatario ni el código (SPEC
+// 06, C11).
+func (a *AsyncSender) SendPasswordResetCode(ctx context.Context, to, code string) error {
+	a.background(ctx, "el código para cambiar la contraseña", to, code, func(ctx context.Context) error {
+		return a.inner.SendPasswordResetCode(ctx, to, code)
+	})
+	return nil
+}
+
+// SendPasswordChangedNotice lanza el aviso y devuelve nil sin esperar. Si el
+// envío falla, el error se registra sin el destinatario (SPEC 06, C11).
+func (a *AsyncSender) SendPasswordChangedNotice(ctx context.Context, to string) error {
+	a.background(ctx, "el aviso de cambio de contraseña", to, "", func(ctx context.Context) error {
+		return a.inner.SendPasswordChangedNotice(ctx, to)
 	})
 	return nil
 }

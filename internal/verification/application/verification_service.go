@@ -205,6 +205,59 @@ func (s *verificationService) ConfirmEmailChange(ctx context.Context, userID uui
 	return v.Email, nil
 }
 
+// Las tres operaciones de recuperación (SPEC 06) no usan el limitador: sus
+// topes de intentos los aplica users, que es quien recibe la petición.
+
+// StartPasswordReset guarda el código de recuperación para el correo al que
+// se envía y lo envía.
+func (s *verificationService) StartPasswordReset(ctx context.Context, userID uuid.UUID, email string) error {
+	email = normalizeEmail(email)
+	if email == "" {
+		return domain.ErrEmailRequired
+	}
+	if userID == uuid.Nil {
+		return domain.ErrUserNotFound
+	}
+
+	code, err := s.replaceCode(ctx, userID, email, domain.PurposePasswordReset)
+	if err != nil {
+		return err
+	}
+	return s.sender.SendPasswordResetCode(ctx, email, code)
+}
+
+// CheckPasswordReset valida el código sin gastarlo: la contraseña nueva
+// todavía puede ser rechazada, y entonces el código debe seguir sirviendo.
+// Cada llamada cuenta un intento. Un código enviado a un correo que el
+// usuario ya cambió no sirve (C6).
+func (s *verificationService) CheckPasswordReset(ctx context.Context, userID uuid.UUID, email, code string) (uuid.UUID, error) {
+	if userID == uuid.Nil || !isWellFormedCode(code) {
+		return uuid.Nil, domain.ErrInvalidCode
+	}
+
+	v, err := s.checkCode(ctx, userID, domain.PurposePasswordReset, code, s.now())
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if v.Email != normalizeEmail(email) {
+		return uuid.Nil, domain.ErrInvalidCode
+	}
+	return v.ID, nil
+}
+
+// SpendCode marca el código como usado. De varias peticiones simultáneas con
+// el mismo código, MarkUsed solo deja pasar una (C5).
+func (s *verificationService) SpendCode(ctx context.Context, codeID uuid.UUID) error {
+	if codeID == uuid.Nil {
+		return domain.ErrInvalidCode
+	}
+	err := s.repo.MarkUsed(ctx, codeID, s.now())
+	if errors.Is(err, domain.ErrCodeAlreadyUsed) {
+		return domain.ErrInvalidCode
+	}
+	return err
+}
+
 // replaceCode genera un código, lo guarda hasheado para (userID, purpose) y
 // lo devuelve en claro para enviarlo. Reemplaza el código y el correo que
 // hubiera. Devuelve domain.ErrResendTooSoon, sin guardar nada, si no pasó
@@ -238,9 +291,10 @@ func (s *verificationService) replaceCode(ctx context.Context, userID uuid.UUID,
 
 // checkCode valida code contra el código vigente de (userID, purpose) y lo
 // devuelve. Cuenta el intento antes de comparar, en tiempo constante. Toda
-// falla de negocio es domain.ErrInvalidCode. Buscar por propósito impide
-// que un código de registro sirva para cambiar el correo, y al revés
-// (SPEC 03, C8).
+// falla de negocio es domain.ErrInvalidCode. No lo marca como usado: eso
+// lo decide quien llama. Buscar por propósito impide que un código de
+// registro, de cambio de correo o de recuperación sirva para otra cosa
+// (SPEC 03, C8; SPEC 06, C5).
 func (s *verificationService) checkCode(ctx context.Context, userID uuid.UUID, purpose, code string, now time.Time) (*domain.Verification, error) {
 	v, err := s.repo.FindByUser(ctx, userID, purpose)
 	if errors.Is(err, domain.ErrVerificationNotFound) {

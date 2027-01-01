@@ -27,6 +27,14 @@ func (b *blockingSender) SendEmailChangedNotice(ctx context.Context, to string) 
 	return b.SendVerificationCode(ctx, to, "")
 }
 
+func (b *blockingSender) SendPasswordResetCode(ctx context.Context, to, code string) error {
+	return b.SendVerificationCode(ctx, to, code)
+}
+
+func (b *blockingSender) SendPasswordChangedNotice(ctx context.Context, to string) error {
+	return b.SendVerificationCode(ctx, to, "")
+}
+
 type captureLog struct {
 	mu    sync.Mutex
 	lines []string
@@ -125,6 +133,14 @@ func (f senderFunc) SendEmailChangedNotice(ctx context.Context, to string) error
 	return f(ctx, to, "")
 }
 
+func (f senderFunc) SendPasswordResetCode(ctx context.Context, to, code string) error {
+	return f(ctx, to, code)
+}
+
+func (f senderFunc) SendPasswordChangedNotice(ctx context.Context, to string) error {
+	return f(ctx, to, "")
+}
+
 func TestAsyncSender_Notice_ReturnsBeforeSendAndLogsWithoutRecipient(t *testing.T) {
 	inner := &blockingSender{
 		release: make(chan struct{}),
@@ -150,5 +166,123 @@ func TestAsyncSender_Notice_ReturnsBeforeSendAndLogsWithoutRecipient(t *testing.
 	}
 	if strings.Contains(logs.lines[0], "ana@ejemplo.co") {
 		t.Fatalf("log leaked the recipient: %q", logs.lines[0])
+	}
+}
+
+// recordingSender anota a qué método del inner se llamó y con qué datos.
+type recordingSender struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (r *recordingSender) record(parts ...string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, strings.Join(parts, " "))
+	return nil
+}
+
+func (r *recordingSender) SendVerificationCode(_ context.Context, to, code string) error {
+	return r.record("SendVerificationCode", to, code)
+}
+
+func (r *recordingSender) SendEmailChangedNotice(_ context.Context, to string) error {
+	return r.record("SendEmailChangedNotice", to)
+}
+
+func (r *recordingSender) SendPasswordResetCode(_ context.Context, to, code string) error {
+	return r.record("SendPasswordResetCode", to, code)
+}
+
+func (r *recordingSender) SendPasswordChangedNotice(_ context.Context, to string) error {
+	return r.record("SendPasswordChangedNotice", to)
+}
+
+// passwordMails son los dos correos de la recuperación de contraseña.
+var passwordMails = []struct {
+	name     string
+	logName  string
+	wantCall string
+	send     func(a *AsyncSender) error
+}{
+	{
+		name:     "código",
+		logName:  "el código para cambiar la contraseña",
+		wantCall: "SendPasswordResetCode ana@ejemplo.co 042042",
+		send: func(a *AsyncSender) error {
+			return a.SendPasswordResetCode(context.Background(), "ana@ejemplo.co", "042042")
+		},
+	},
+	{
+		name:     "aviso",
+		logName:  "el aviso de cambio de contraseña",
+		wantCall: "SendPasswordChangedNotice ana@ejemplo.co",
+		send: func(a *AsyncSender) error {
+			return a.SendPasswordChangedNotice(context.Background(), "ana@ejemplo.co")
+		},
+	},
+}
+
+func TestAsyncSender_PasswordMails_CallTheMatchingMethod(t *testing.T) {
+	for _, tc := range passwordMails {
+		t.Run(tc.name, func(t *testing.T) {
+			inner := &recordingSender{}
+			a := NewAsyncSender(inner, time.Second)
+
+			if err := tc.send(a); err != nil {
+				t.Fatalf("expected nil, got %v", err)
+			}
+			a.Wait()
+
+			inner.mu.Lock()
+			defer inner.mu.Unlock()
+			if len(inner.calls) != 1 || inner.calls[0] != tc.wantCall {
+				t.Fatalf("expected only %q, got %q", tc.wantCall, inner.calls)
+			}
+		})
+	}
+}
+
+func TestAsyncSender_PasswordMails_ReturnBeforeSendAndLogWithoutPersonalData(t *testing.T) {
+	for _, tc := range passwordMails {
+		t.Run(tc.name, func(t *testing.T) {
+			inner := &blockingSender{
+				release: make(chan struct{}),
+				called:  make(chan struct{}),
+				err:     errors.New("rechazado: <ana@ejemplo.co> con código 042042"),
+			}
+			logs := &captureLog{}
+			a := NewAsyncSender(inner, time.Second)
+			a.logf = logs.logf
+
+			// inner sigue bloqueado: si el envío fuera síncrono, no volvería.
+			returned := make(chan error, 1)
+			go func() { returned <- tc.send(a) }()
+			select {
+			case err := <-returned:
+				if err != nil {
+					t.Fatalf("expected nil, got %v", err)
+				}
+			case <-time.After(time.Second):
+				close(inner.release)
+				t.Fatal("the call waited for the send to finish")
+			}
+			<-inner.called
+			close(inner.release)
+			a.Wait()
+
+			logs.mu.Lock()
+			defer logs.mu.Unlock()
+			if len(logs.lines) != 1 || !strings.Contains(logs.lines[0], tc.logName) {
+				t.Fatalf("expected one log line about %q, got %v", tc.logName, logs.lines)
+			}
+			if strings.Contains(logs.lines[0], "ana@ejemplo.co") {
+				t.Fatalf("log leaked the recipient: %q", logs.lines[0])
+			}
+			// El aviso no recibe ningún código, así que no hay cuál quitar.
+			if tc.name == "código" && strings.Contains(logs.lines[0], "042042") {
+				t.Fatalf("log leaked the code: %q", logs.lines[0])
+			}
+		})
 	}
 }

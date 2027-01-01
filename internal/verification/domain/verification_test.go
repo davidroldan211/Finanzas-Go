@@ -11,7 +11,7 @@ import (
 var t0 = time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 
 func TestNewVerification_SamePolicyForEveryPurpose(t *testing.T) {
-	for _, purpose := range []string{PurposeEmailVerification, PurposeEmailChange} {
+	for _, purpose := range []string{PurposeEmailVerification, PurposeEmailChange, PurposePasswordReset} {
 		t.Run(purpose, func(t *testing.T) {
 			userID := uuid.New()
 			v := NewVerification(userID, "ana@ejemplo.co", purpose, "hash-1", t0)
@@ -37,13 +37,17 @@ func TestNewVerification_SamePolicyForEveryPurpose(t *testing.T) {
 
 // Renovar un código no lo convierte en uno de otro propósito (SPEC 03, C8).
 func TestRenew_KeepsPurpose(t *testing.T) {
-	v := NewVerification(uuid.New(), "ana@ejemplo.co", PurposeEmailChange, "hash-1", t0)
+	for _, purpose := range []string{PurposeEmailChange, PurposePasswordReset} {
+		t.Run(purpose, func(t *testing.T) {
+			v := NewVerification(uuid.New(), "ana@ejemplo.co", purpose, "hash-1", t0)
 
-	if err := v.Renew("hash-2", t0.Add(ResendCooldown)); err != nil {
-		t.Fatalf("Renew returned error: %v", err)
-	}
-	if v.Purpose != PurposeEmailChange {
-		t.Fatalf("expected purpose %q, got %q", PurposeEmailChange, v.Purpose)
+			if err := v.Renew("hash-2", t0.Add(ResendCooldown)); err != nil {
+				t.Fatalf("Renew returned error: %v", err)
+			}
+			if v.Purpose != purpose {
+				t.Fatalf("expected purpose %q, got %q", purpose, v.Purpose)
+			}
+		})
 	}
 }
 

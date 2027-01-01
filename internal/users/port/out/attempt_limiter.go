@@ -14,4 +14,6 @@ type AttemptLimiter interface {
 	Take(ctx context.Context, keys ...attempts.Key) error
 	// GiveBack devuelve un intento que resultó correcto.
 	GiveBack(ctx context.Context, keys ...attempts.Key) error
+	// Reset reinicia el contador de una clave (SPEC 06).
+	Reset(ctx context.Context, key attempts.Key) error
 }

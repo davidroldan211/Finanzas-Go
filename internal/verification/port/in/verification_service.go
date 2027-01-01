@@ -7,8 +7,9 @@ import (
 )
 
 // VerificationService es el puerto de entrada del módulo verification
-// (SPEC 02 y SPEC 03): los códigos que demuestran que un correo es del
-// usuario, al registrarse y al cambiar de correo.
+// (SPEC 02, SPEC 03 y SPEC 06): los códigos que demuestran que un correo es
+// del usuario, al registrarse, al cambiar de correo y al recuperar la
+// contraseña.
 type VerificationService interface {
 	// Start genera y envía el primer código. Lo llama el registro (users)
 	// solo después de guardar un usuario nuevo, a través de su propio
@@ -37,6 +38,20 @@ type VerificationService interface {
 	// cualquier falla de negocio devuelve domain.ErrInvalidCode. Lo llama
 	// users, que es quien escribe el correo; no tiene ruta HTTP.
 	ConfirmEmailChange(ctx context.Context, userID uuid.UUID, code string) (string, error)
+
+	// StartPasswordReset guarda un código y lo envía. Devuelve
+	// domain.ErrResendTooSoon si no pasó el cooldown. Lo llama users, que
+	// aplica los topes de intentos; no tiene ruta HTTP.
+	StartPasswordReset(ctx context.Context, userID uuid.UUID, email string) error
+	// CheckPasswordReset cuenta un intento y valida el código sin gastarlo.
+	// El código solo sirve para el correo al que se envió. Devuelve su ID, o
+	// domain.ErrInvalidCode ante cualquier falla de negocio. Lo llama users;
+	// no tiene ruta HTTP.
+	CheckPasswordReset(ctx context.Context, userID uuid.UUID, email, code string) (uuid.UUID, error)
+	// SpendCode gasta un código ya validado. Si otra petición lo gastó
+	// primero, devuelve domain.ErrInvalidCode. Lo llama users; no tiene ruta
+	// HTTP.
+	SpendCode(ctx context.Context, codeID uuid.UUID) error
 }
 
 // ResendCommand pide un código nuevo. ClientIP solo se usa para contar

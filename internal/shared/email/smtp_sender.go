@@ -1,6 +1,7 @@
 // Package email agrupa los adaptadores de salida de envío de correo. Lo usan
 // verification (códigos, SPEC 02) y users (aviso de cambio de correo,
-// SPEC 03); la recuperación de contraseña (HU-04) lo reutilizará.
+// SPEC 03); la recuperación de contraseña (HU-04, SPEC 06) envía por aquí su
+// código y su aviso.
 package email
 
 import (
@@ -35,6 +36,8 @@ var (
 const (
 	verificationSubject = "Tu código de verificación de Finanzas-Go"
 	emailChangedSubject = "El correo de tu usuario de Finanzas-Go cambió"
+	resetCodeSubject    = "Tu código para cambiar la contraseña de Finanzas-Go"
+	resetDoneSubject    = "Tu contraseña de Finanzas-Go cambió"
 )
 
 // SMTPConfig es lo que el adaptador necesita para conectarse. La arma main
@@ -50,10 +53,10 @@ type SMTPConfig struct {
 	RequireTLS bool
 }
 
-// SMTPSender implementa verification/port/out.EmailSender y el aviso de
-// cambio de correo de users con net/smtp, sin dependencias externas. Envía
-// de forma síncrona; AsyncSender lo envuelve para que la respuesta HTTP no
-// espere al servidor SMTP.
+// SMTPSender implementa verification/port/out.EmailSender, el aviso de
+// cambio de correo de users y los correos para recuperar la contraseña, con
+// net/smtp y sin dependencias externas. Envía de forma síncrona; AsyncSender
+// lo envuelve para que la respuesta HTTP no espere al servidor SMTP.
 type SMTPSender struct {
 	cfg SMTPConfig
 	now func() time.Time
@@ -87,6 +90,31 @@ func (s *SMTPSender) SendEmailChangedNotice(ctx context.Context, to string) erro
 		"El correo de tu usuario de Finanzas-Go cambió. Desde ahora se entra con el correo nuevo.",
 		"",
 		"Si no fuiste tú, alguien más tiene acceso a tu usuario.",
+	})
+}
+
+// SendPasswordResetCode envía a to el código para cambiar una contraseña
+// olvidada (SPEC 06). Como en SendVerificationCode, los errores que devuelve
+// nunca incluyen el destinatario ni el código (C11).
+func (s *SMTPSender) SendPasswordResetCode(ctx context.Context, to, code string) error {
+	return s.deliver(ctx, to, resetCodeSubject, []string{
+		"Tu código para cambiar la contraseña de Finanzas-Go es:",
+		"",
+		"    " + code,
+		"",
+		fmt.Sprintf("Vence en %d minutos y solo sirve una vez.", int(domain.CodeTTL.Minutes())),
+		"",
+		"Si no lo pediste, ignora este correo y no compartas el código con nadie: tu contraseña no cambia.",
+	})
+}
+
+// SendPasswordChangedNotice avisa a to que su contraseña cambió y que se
+// cerraron sus sesiones (SPEC 06). No lleva ningún código.
+func (s *SMTPSender) SendPasswordChangedNotice(ctx context.Context, to string) error {
+	return s.deliver(ctx, to, resetDoneSubject, []string{
+		"La contraseña de tu usuario de Finanzas-Go cambió y se cerraron todas las sesiones.",
+		"",
+		"Si no fuiste tú, alguien más tiene acceso a tu correo.",
 	})
 }
 

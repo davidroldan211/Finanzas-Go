@@ -94,6 +94,11 @@ func (w *changeWorld) GiveBack(ctx context.Context, keys ...attempts.Key) error 
 	return w.backErr
 }
 
+func (w *changeWorld) Reset(ctx context.Context, key attempts.Key) error {
+	w.log("reset:" + key.Rule.Name)
+	return nil
+}
+
 func ruleNames(keys []attempts.Key) string {
 	names := make([]string, 0, len(keys))
 	for _, k := range keys {
@@ -135,7 +140,7 @@ func (w *changeWorld) service() *userService {
 			return nil
 		},
 	}
-	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{}, w, w, w, w, w).(*userService)
+	svc := NewUserService(repo, &stubPasswordHasher{}, &stubStarter{}, w, w, w, nil, nil, w, w).(*userService)
 	svc.now = func() time.Time { return changeNow }
 	return svc
 }
