@@ -24,7 +24,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 
 	result, err := h.service.Login(c.Request.Context(), in.LoginCommand{
-		Email: req.Email, Password: req.Password, ClientIP: c.ClientIP(),
+		Email: string(req.Email), Password: req.Password, ClientIP: c.ClientIP(),
 	})
 	if err != nil {
 		httpx.Abort(c, toAppError(err))
