@@ -57,7 +57,7 @@ internal/<modulo>/
 
 Módulos existentes: `auth`, `users`, `verification`. Regla verificada por `make arch`: **`domain`, `port/*` y `application` nunca importan `gin`, `gorm`, `finanzas-api/config` ni `internal/httpx`** — esas dependencias están confinadas a `adapter/*`. Al agregar una funcionalidad: definir/extender el puerto primero (`port/in` si es una operación nueva expuesta, `port/out` si es una dependencia externa nueva), implementar en `application`, exponer vía `adapter/in/http`.
 
-`cmd/finanzas/main.go` es el composition root general: carga config, abre la DB, construye los adaptadores de seguridad compartidos (`security.NewBcryptHasher`, `security.NewSessionTokens`), construye cada `<modulo>.NewModule(db, ...)` y registra sus rutas. Para agregar un módulo nuevo, seguir este mismo patrón y registrarlo en `main.go`.
+`cmd/finanzas/main.go` es el composition root general: carga config, abre la DB, construye los adaptadores de seguridad compartidos (`security.NewBcryptHasher`, `security.NewSessionTokens`), construye cada `<modulo>.NewModule(db, ...)` y registra sus rutas. Los módulos se construyen y se registran en `registerRoutes` (`cmd/finanzas/routes.go`), que también usan las pruebas. Para agregar un módulo nuevo, seguir este mismo patrón y registrarlo ahí.
 
 **Cómo `auth` lee usuarios sin acoplarse a `users`:** `auth` NO reutiliza el repositorio de `users`. Tiene su propio adaptador de salida read-only (`internal/auth/adapter/out/postgres/user_credentials_repository.go`) con una proyección de 6 columnas sobre la misma tabla `users` — la fuente de verdad del esquema sigue siendo `db/migrations/users.sql`. Es el patrón a replicar si otro módulo necesita leer datos de un módulo distinto: un adaptador de salida propio, nunca importar el paquete de infraestructura ajeno. `verification` lo replica en `internal/verification/adapter/out/postgres/user_lookup.go`. `auth` solo escribe su propia tabla, `sessions`; de `users` únicamente lee.
 
@@ -75,7 +75,7 @@ Módulos existentes: `auth`, `users`, `verification`. Regla verificada por `make
 
 ### Piezas transversales
 
-- `config/env.config.go` — config tipada desde variables de entorno (`Database`, `Server`, `App`, `SMTP`, `Verification`, `RateLimit`). Solo `main.go` la importa; ningún módulo la conoce.
+- `config/env.config.go` — config tipada desde variables de entorno (`Database`, `Server`, `App`, `SMTP`, `Verification`, `RateLimit`, `Docs`). Solo `main.go` la importa; ningún módulo la conoce.
 - `internal/shared/db/postgres.go` — setup de conexión GORM Postgres (`NewPostgresDB`), usado solo por `main.go`.
 - `internal/shared/security/bcrypt_hasher.go` — `BcryptHasher` implementa a la vez `users/port/out.PasswordHasher` (`Hash`) y `auth/port/out.PasswordVerifier` (`Matches`); se construye una sola vez en `main.go` y se inyecta en ambos módulos.
 - `internal/shared/security/session_tokens.go` — `SessionTokens` implementa `auth/port/out.SessionTokens`: genera el token de sesión con `crypto/rand` y calcula el SHA-256 que se persiste. No guarda ningún secreto. El token en claro solo aparece en la respuesta del login; nunca se loguea.
@@ -103,6 +103,17 @@ En local, `DELETE FROM attempt_counters` reinicia todos los topes.
 ### Ruteo
 
 Todas las rutas se montan bajo `/api/v1` directamente en el `*gin.Engine` compartido en `main.go`. La protección de rutas se aplica por ruta vía `guard("rol1", "rol2")` (tipo `httpx.AuthGuard`) pasado a cada `Setup<Modulo>Routes`/`RegisterRoutes`.
+
+### Catálogo de la API (SPEC 08)
+
+`internal/apidocs/openapi.yaml` describe todas las rutas de `/api/v1`, escrito a mano en OpenAPI 3.0.3. **Toda ruta nueva o cambiada se actualiza ahí en el mismo PR**; si no, las pruebas fallan y dicen qué falta.
+
+- `cmd/finanzas/routes_test.go` compara las rutas registradas con las del catálogo, y cuáles exigen sesión. No comprueba los roles: eso va en las pruebas de cada módulo.
+- `internal/<modulo>/adapter/in/http/contract_test.go` envía peticiones a los handlers reales y valida cada respuesta. Todo código documentado necesita un caso. Un módulo nuevo usa su propio tag y su suite: `apidocstest.NewSuite(t, "<modulo>")`, `Send` por caso y `CheckComplete` al final.
+- Los esquemas de respuesta llevan `additionalProperties: false`: un campo sin documentar hace fallar la prueba, y eso también detecta un dato expuesto por error.
+- El archivo es legible por quien tenga acceso a `/docs`: sin secretos, datos reales ni notas sobre debilidades. Los correos de ejemplo son `@ejemplo.co`.
+- `/docs` se sirve solo con `API_DOCS=true`, y el servidor no arranca si además `APP_ENV=production`. No relajar su CSP. Al cambiar la versión de Swagger UI, cambian a la vez la URL y el `integrity` en `index.html`, `swaggerUICDN` en `apidocs.go` y la prueba.
+- `internal/apidocs/apidocstest` y `kin-openapi` solo los importan archivos `_test.go`: no entran al binario.
 
 ### IDs y errores
 

@@ -1,0 +1,1312 @@
+openapi: 3.0.3
+info:
+  title: Finanzas API
+  version: "1.0.0"
+  description: >-
+    API para que cada usuario gestione sus finanzas personales. Las rutas con
+    sesión exigen el token que devuelve el inicio de sesión. Los errores
+    tienen siempre la misma forma.
+servers:
+  - url: /
+    description: La misma API que sirve este catálogo.
+tags:
+  - name: auth
+    description: Inicio y cierre de sesión.
+  - name: users
+    description: Registro, datos del usuario, preferencias, correo y contraseña.
+  - name: verification
+    description: Confirmación del correo con un código de verificación.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Iniciar sesión
+      description: >-
+        Abre una sesión y devuelve su token. La sesión vence a los 7 días sin
+        uso o a los 30 días de iniciada. Al llegar al tope de intentos hay que
+        esperar el tiempo que indica Retry-After.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              email: ana@ejemplo.co
+              password: una-clave-de-ejemplo
+      responses:
+        "200":
+          description: Sesión abierta.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+              example:
+                token: token-ficticio-de-ejemplo
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Las credenciales no son válidas o el usuario está inactivo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                credenciales:
+                  summary: Credenciales inválidas
+                  value:
+                    error:
+                      code: unauthorized
+                      message: Credenciales inválidas.
+                inactivo:
+                  summary: Usuario inactivo
+                  value:
+                    error:
+                      code: unauthorized
+                      message: El usuario está inactivo.
+        "403":
+          description: >-
+            La contraseña es correcta, pero falta confirmar el correo. Usa el
+            code email_not_verified.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: email_not_verified
+                  message: Confirma tu correo para entrar.
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Cerrar la sesión actual
+      description: Cierra la sesión cuyo token llega en la petición. No lleva cuerpo.
+      responses:
+        "204":
+          description: Sesión cerrada.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/logout/all:
+    post:
+      tags: [auth]
+      operationId: logoutAll
+      summary: Cerrar todas las sesiones
+      description: >-
+        Cierra todas las sesiones del usuario, incluida la actual. No lleva
+        cuerpo.
+      responses:
+        "204":
+          description: Sesiones cerradas.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users:
+    post:
+      tags: [users]
+      operationId: registerUser
+      summary: Registrar un usuario
+      description: >-
+        Registro público. El usuario nace con el rol user y debe confirmar su
+        correo antes de entrar. Con datos válidos la respuesta es la misma
+        exista o no el correo, y no devuelve el usuario. La contraseña debe
+        tener 12 caracteres o más y 72 bytes como máximo, no puede contener el
+        correo ni el nombre y no puede ser muy común. Al llegar al tope de
+        registros hay que esperar el tiempo que indica Retry-After.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+            example:
+              email: ana@ejemplo.co
+              first_name: Ana
+              last_name: Pérez
+              password: una-clave-de-ejemplo
+      responses:
+        "202":
+          description: Registro recibido, exista o no el correo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                message: Registro recibido. Revisa tu correo para confirmarlo.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          description: Faltan campos o alguno no cumple las reglas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                camposAusentes:
+                  summary: Faltan campos
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        email: no cumple la regla 'required'
+                        first_name: no cumple la regla 'required'
+                        last_name: no cumple la regla 'required'
+                        password: no cumple la regla 'required'
+                datosInvalidos:
+                  summary: Datos que no cumplen
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        email: formato de email inválido
+                        password: la contraseña debe tener al menos 12 caracteres
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: Listar usuarios
+      description: >-
+        Solo para un administrador. En pagination, limit y offset repiten lo
+        que se pidió: un limit mayor que 100 o igual a 0 se repite tal cual,
+        aunque se apliquen 100 o 10; un valor que no es un número cuenta como
+        0. count es la cantidad de usuarios devueltos.
+      parameters:
+        - name: limit
+          in: query
+          description: >-
+            Cuántos usuarios devolver. Por defecto 10; 0 también aplica 10 y
+            lo que pase de 100 aplica 100.
+          schema:
+            type: integer
+            minimum: 0
+            default: 10
+        - name: offset
+          in: query
+          description: Cuántos usuarios saltar. Por defecto 0.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Una página de usuarios.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserListResponse"
+              example:
+                users:
+                  - id: 11111111-1111-1111-1111-111111111111
+                    email: ana@ejemplo.co
+                    first_name: Ana
+                    last_name: Pérez
+                    full_name: Ana Pérez
+                    role: user
+                    is_active: true
+                    created_at: "2026-01-15T10:30:00Z"
+                    updated_at: "2026-01-15T10:30:00Z"
+                pagination:
+                  limit: 10
+                  offset: 0
+                  count: 1
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          description: limit u offset son negativos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                paginacionNegativa:
+                  summary: Valores negativos
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        pagination: limit y offset deben ser no negativos
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    get:
+      tags: [users]
+      operationId: getUser
+      summary: Consultar un usuario
+      description: >-
+        El propio usuario o un administrador. Pedir otro usuario sin ser
+        administrador responde el mismo 404 que un usuario que no existe.
+      responses:
+        "200":
+          description: El usuario.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserEnvelope"
+              example:
+                user:
+                  id: 11111111-1111-1111-1111-111111111111
+                  email: ana@ejemplo.co
+                  first_name: Ana
+                  last_name: Pérez
+                  full_name: Ana Pérez
+                  role: user
+                  is_active: true
+                  created_at: "2026-01-15T10:30:00Z"
+                  updated_at: "2026-01-15T10:30:00Z"
+        "400":
+          $ref: "#/components/responses/InvalidUserID"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [users]
+      operationId: updateUser
+      summary: Actualizar un usuario
+      description: >-
+        El propio usuario o un administrador. Solo cambian los campos que
+        llegan. role e is_active solo los cambia un administrador; desactivar
+        a un usuario cierra todas sus sesiones. El correo no se cambia aquí:
+        mandar email, con cualquier valor, da 422; se cambia con email-change.
+        La contraseña y la moneda principal tampoco se cambian aquí. Pedir
+        otro usuario sin ser administrador responde el mismo 404 que un
+        usuario que no existe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateUserRequest"
+            example:
+              first_name: Ana
+              last_name: Pérez
+      responses:
+        "200":
+          description: Usuario actualizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserUpdatedResponse"
+              example:
+                message: User updated successfully
+                user:
+                  id: 11111111-1111-1111-1111-111111111111
+                  email: ana@ejemplo.co
+                  first_name: Ana
+                  last_name: Pérez
+                  full_name: Ana Pérez
+                  role: user
+                  is_active: true
+                  created_at: "2026-01-15T10:30:00Z"
+                  updated_at: "2026-01-15T10:30:00Z"
+        "400":
+          description: El id no es válido o el cuerpo no es JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                idInvalido:
+                  summary: Id que no es válido
+                  value:
+                    error:
+                      code: bad_request
+                      message: ID de usuario inválido.
+                jsonInvalido:
+                  summary: Cuerpo que no es JSON
+                  value:
+                    error:
+                      code: bad_request
+                      message: El cuerpo de la solicitud no es JSON válido.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Cambiar role o is_active sin ser administrador.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                soloAdministrador:
+                  summary: Rol o estado
+                  value:
+                    error:
+                      code: forbidden
+                      message: Solo un administrador puede cambiar el rol o el estado de una cuenta.
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "422":
+          description: Llegó email o algún campo no es válido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                correo:
+                  summary: Se intentó cambiar el correo
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        email: el correo no se cambia aquí; usa /api/v1/users/:id/email-change
+                rol:
+                  summary: Rol que no existe
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        role: no cumple la regla 'oneof'
+                nombre:
+                  summary: Nombre vacío
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        first_name: el nombre es obligatorio
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [users]
+      operationId: deleteUser
+      summary: Eliminar un usuario
+      description: >-
+        Solo para un administrador. Cierra todas las sesiones del usuario y lo
+        elimina.
+      responses:
+        "200":
+          description: Usuario eliminado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                message: User deleted successfully
+        "400":
+          $ref: "#/components/responses/InvalidUserID"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/{id}/preferences:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    get:
+      tags: [users]
+      operationId: getPreferences
+      summary: Consultar las preferencias
+      description: >-
+        El propio usuario o un administrador. Pedir las de otro usuario sin
+        ser administrador responde el mismo 404 que un usuario que no existe.
+      responses:
+        "200":
+          description: Las preferencias.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreferencesEnvelope"
+              example:
+                preferences:
+                  main_currency: COP
+        "400":
+          $ref: "#/components/responses/InvalidUserID"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    put:
+      tags: [users]
+      operationId: updatePreferences
+      summary: Cambiar las preferencias
+      description: >-
+        Solo el propio usuario. Un administrador puede consultar las
+        preferencias de otro usuario, pero no cambiarlas. La moneda principal
+        es COP, USD o EUR; también se acepta en minúsculas o con espacios
+        alrededor, y se devuelve en mayúsculas.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePreferencesRequest"
+            example:
+              main_currency: USD
+      responses:
+        "200":
+          description: Preferencias guardadas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreferencesEnvelope"
+              example:
+                preferences:
+                  main_currency: USD
+        "400":
+          description: El id no es válido o el cuerpo no es JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                idInvalido:
+                  summary: Id que no es válido
+                  value:
+                    error:
+                      code: bad_request
+                      message: ID de usuario inválido.
+                jsonInvalido:
+                  summary: Cuerpo que no es JSON
+                  value:
+                    error:
+                      code: bad_request
+                      message: El cuerpo de la solicitud no es JSON válido.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Un administrador intenta cambiar las preferencias de otro usuario.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                ajenas:
+                  summary: Preferencias de otro usuario
+                  value:
+                    error:
+                      code: forbidden
+                      message: Solo el propio usuario puede cambiar sus preferencias.
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "422":
+          description: La moneda principal falta o no se admite.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                monedaAusente:
+                  summary: Sin moneda
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        main_currency: la moneda principal es obligatoria
+                monedaNoAdmitida:
+                  summary: Moneda no admitida
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        main_currency: moneda no admitida; usa COP, USD o EUR
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/{id}/email-change:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    post:
+      tags: [users]
+      operationId: requestEmailChange
+      summary: Pedir un cambio de correo
+      description: >-
+        Solo el propio usuario, con su contraseña actual; un administrador
+        tampoco puede pedirlo por otro. Envía un código al correo nuevo, que
+        queda pendiente hasta confirmarlo. La respuesta es la misma esté el
+        correo libre u ocupado. Entre dos códigos hay que esperar un minuto.
+        Además hay topes de intentos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestEmailChangeRequest"
+            example:
+              new_email: ana.nueva@ejemplo.co
+              current_password: una-clave-de-ejemplo
+      responses:
+        "202":
+          description: Petición recibida.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                message: Si el correo está disponible, te enviamos un código para confirmarlo.
+        "400":
+          description: El id no es válido o el cuerpo no es JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                idInvalido:
+                  summary: Id que no es válido
+                  value:
+                    error:
+                      code: bad_request
+                      message: ID de usuario inválido.
+                jsonInvalido:
+                  summary: Cuerpo que no es JSON
+                  value:
+                    error:
+                      code: bad_request
+                      message: El cuerpo de la solicitud no es JSON válido.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: La contraseña actual no es correcta. Usa el code invalid_password.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                contrasenaIncorrecta:
+                  summary: Contraseña actual incorrecta
+                  value:
+                    error:
+                      code: invalid_password
+                      message: La contraseña actual no es correcta.
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "422":
+          description: Faltan campos o el correo nuevo no es válido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                camposAusentes:
+                  summary: Faltan campos
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        new_email: no cumple la regla 'required'
+                        current_password: no cumple la regla 'required'
+                formatoInvalido:
+                  summary: Correo mal escrito
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        new_email: formato de email inválido
+                mismoCorreo:
+                  summary: Es el correo actual
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        new_email: ese ya es tu correo
+        "429":
+          description: >-
+            Se llegó a un tope de intentos, y entonces llega Retry-After, o
+            todavía no pasó un minuto desde el código anterior, sin
+            Retry-After.
+          headers:
+            Retry-After:
+              description: >-
+                Segundos que faltan para poder volver a intentar. Solo al
+                llegar a un tope de intentos.
+              schema:
+                type: integer
+                minimum: 1
+              example: 900
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                tope:
+                  summary: Tope de intentos
+                  value:
+                    error:
+                      code: rate_limited
+                      message: Demasiados intentos. Intenta de nuevo en 15 minutos.
+                espera:
+                  summary: Espera entre códigos
+                  value:
+                    error:
+                      code: rate_limited
+                      message: Espera un minuto antes de pedir otro código.
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/{id}/email-change/confirm:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    post:
+      tags: [users]
+      operationId: confirmEmailChange
+      summary: Confirmar el cambio de correo
+      description: >-
+        Solo el propio usuario. Cambia el correo por el pendiente con el
+        código enviado a él, cierra las demás sesiones y avisa al correo
+        anterior. Cualquier código que no sirva, sea cual sea la razón, da el
+        mismo 400 con el code invalid_code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmEmailChangeRequest"
+            example:
+              code: "123456"
+      responses:
+        "200":
+          description: Correo cambiado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                message: Correo actualizado. Desde ahora entras con el nuevo.
+        "400":
+          description: El id no es válido, el cuerpo no es JSON o el código no sirve.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                idInvalido:
+                  summary: Id que no es válido
+                  value:
+                    error:
+                      code: bad_request
+                      message: ID de usuario inválido.
+                jsonInvalido:
+                  summary: Cuerpo que no es JSON
+                  value:
+                    error:
+                      code: bad_request
+                      message: El cuerpo de la solicitud no es JSON válido.
+                codigoInvalido:
+                  summary: Código que no sirve
+                  value:
+                    error:
+                      code: invalid_code
+                      message: El código no es válido o ya venció. Pide uno nuevo.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/password-reset:
+    post:
+      tags: [users]
+      operationId: requestPasswordReset
+      summary: Pedir un código para recuperar la contraseña
+      description: >-
+        Pública. Envía un código de 6 dígitos al correo si es de un usuario
+        activo. La respuesta es la misma exista o no el correo, y también si
+        todavía no pasó un minuto desde el código anterior. Al llegar al tope
+        de intentos hay que esperar el tiempo que indica Retry-After.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestPasswordResetRequest"
+            example:
+              email: ana@ejemplo.co
+      responses:
+        "202":
+          description: Petición recibida, exista o no el correo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                message: Si el correo tiene un usuario, te enviamos un código para cambiar la contraseña.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          description: Falta el correo o está mal escrito.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                camposAusentes:
+                  summary: Faltan campos
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        email: no cumple la regla 'required'
+                formatoInvalido:
+                  summary: Correo mal escrito
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        email: formato de email inválido
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/password-reset/confirm:
+    post:
+      tags: [users]
+      operationId: resetPassword
+      summary: Poner una contraseña nueva
+      description: >-
+        Pública. Cambia la contraseña con el código enviado al correo y cierra
+        todas las sesiones del usuario. No abre una sesión. La contraseña
+        nueva debe tener 12 caracteres o más y 72 bytes como máximo, no puede
+        contener el correo ni el nombre y no puede ser muy común. Cualquier
+        código que no sirva, sea cual sea la razón, da el mismo 400 con el
+        code invalid_code, exista o no el correo.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+            example:
+              email: ana@ejemplo.co
+              code: "123456"
+              new_password: otra-clave-de-ejemplo
+      responses:
+        "200":
+          description: Contraseña cambiada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                message: Contraseña actualizada. Ya puedes entrar con la nueva.
+        "400":
+          description: El cuerpo no es JSON o el código no sirve.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                jsonInvalido:
+                  summary: Cuerpo que no es JSON
+                  value:
+                    error:
+                      code: bad_request
+                      message: El cuerpo de la solicitud no es JSON válido.
+                codigoInvalido:
+                  summary: Código que no sirve
+                  value:
+                    error:
+                      code: invalid_code
+                      message: El código no es válido o ya venció. Pide uno nuevo.
+        "422":
+          description: Faltan campos o alguno no cumple las reglas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                camposAusentes:
+                  summary: Faltan campos
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        email: no cumple la regla 'required'
+                        code: no cumple la regla 'required'
+                        new_password: no cumple la regla 'required'
+                contrasena:
+                  summary: Contraseña que no cumple
+                  value:
+                    error:
+                      code: validation_error
+                      message: Hay campos inválidos.
+                      fields:
+                        new_password: la contraseña debe tener al menos 12 caracteres
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/verification/confirm:
+    post:
+      tags: [verification]
+      operationId: confirmVerification
+      summary: Confirmar el correo
+      description: >-
+        Confirma el correo con el código de verificación de 6 dígitos que se
+        envió a él. La respuesta es la misma exista o no el correo: cualquier
+        código que no sirva, sea cual sea la razón, da el mismo 400 con el
+        code invalid_code.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmRequest"
+            example:
+              email: ana@ejemplo.co
+              code: "123456"
+      responses:
+        "200":
+          description: Correo confirmado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                message: Correo confirmado. Ya puedes entrar.
+        "400":
+          description: >-
+            El cuerpo no es JSON válido (code bad_request) o el código no sirve
+            (code invalid_code).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                jsonInvalido:
+                  summary: Cuerpo que no es JSON
+                  value:
+                    error:
+                      code: bad_request
+                      message: El cuerpo de la solicitud no es JSON válido.
+                codigoInvalido:
+                  summary: Código que no sirve
+                  value:
+                    error:
+                      code: invalid_code
+                      message: El código no es válido o ya venció. Pide uno nuevo.
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/verification/resend:
+    post:
+      tags: [verification]
+      operationId: resendVerificationCode
+      summary: Pedir un código de verificación nuevo
+      description: >-
+        Envía un código nuevo si el correo es de un usuario que todavía no lo
+        confirma. La respuesta es la misma exista o no el correo.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResendRequest"
+            example:
+              email: ana@ejemplo.co
+      responses:
+        "202":
+          description: Petición recibida, exista o no el correo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              example:
+                message: Si el correo tiene una cuenta pendiente de confirmar, te enviamos un código nuevo.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  parameters:
+    UserID:
+      name: id
+      in: path
+      required: true
+      description: Id del usuario.
+      schema:
+        type: string
+        format: uuid
+      example: 11111111-1111-1111-1111-111111111111
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Token de sesión opaco (no es un JWT). Lo devuelve el inicio de sesión.
+
+  schemas:
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Identificador estable del error.
+            message:
+              type: string
+              description: Mensaje para la persona.
+            fields:
+              type: object
+              description: En los errores de validación, el problema de cada campo.
+              additionalProperties:
+                type: string
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 1
+    LoginResponse:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: Token de sesión. Solo se muestra en esta respuesta.
+    ConfirmRequest:
+      type: object
+      required: [email, code]
+      properties:
+        email:
+          type: string
+          minLength: 1
+        code:
+          type: string
+          minLength: 1
+          description: Código de verificación de 6 dígitos.
+    ResendRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          minLength: 1
+    MessageResponse:
+      type: object
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+    Role:
+      type: string
+      enum: [user, admin]
+    Currency:
+      type: string
+      enum: [COP, USD, EUR]
+      description: Código ISO 4217 de una moneda admitida.
+    UserResponse:
+      type: object
+      additionalProperties: false
+      required: [id, email, first_name, last_name, full_name, role, is_active, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+        last_name:
+          type: string
+        full_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    UserEnvelope:
+      type: object
+      additionalProperties: false
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/UserResponse"
+    UserUpdatedResponse:
+      type: object
+      additionalProperties: false
+      required: [message, user]
+      properties:
+        message:
+          type: string
+        user:
+          $ref: "#/components/schemas/UserResponse"
+    UserListResponse:
+      type: object
+      additionalProperties: false
+      required: [users, pagination]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserResponse"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+    Pagination:
+      type: object
+      additionalProperties: false
+      required: [limit, offset, count]
+      properties:
+        limit:
+          type: integer
+          minimum: 0
+        offset:
+          type: integer
+          minimum: 0
+        count:
+          type: integer
+          minimum: 0
+    PreferencesEnvelope:
+      type: object
+      additionalProperties: false
+      required: [preferences]
+      properties:
+        preferences:
+          $ref: "#/components/schemas/PreferencesResponse"
+    PreferencesResponse:
+      type: object
+      additionalProperties: false
+      required: [main_currency]
+      properties:
+        main_currency:
+          $ref: "#/components/schemas/Currency"
+    CreateUserRequest:
+      type: object
+      required: [email, first_name, last_name, password]
+      properties:
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+          minLength: 1
+        last_name:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          format: password
+    UpdateUserRequest:
+      type: object
+      properties:
+        first_name:
+          type: string
+        last_name:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        is_active:
+          type: boolean
+    UpdatePreferencesRequest:
+      type: object
+      required: [main_currency]
+      properties:
+        main_currency:
+          $ref: "#/components/schemas/Currency"
+    RequestEmailChangeRequest:
+      type: object
+      required: [new_email, current_password]
+      properties:
+        new_email:
+          type: string
+          format: email
+        current_password:
+          type: string
+          format: password
+    ConfirmEmailChangeRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: Código de verificación de 6 dígitos.
+    RequestPasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          minLength: 1
+    ResetPasswordRequest:
+      type: object
+      required: [email, code, new_password]
+      properties:
+        email:
+          type: string
+          minLength: 1
+        code:
+          type: string
+          minLength: 1
+          description: Código de verificación de 6 dígitos.
+        new_password:
+          type: string
+          format: password
+
+  responses:
+    BadRequest:
+      description: El cuerpo no es JSON válido.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: bad_request
+              message: El cuerpo de la solicitud no es JSON válido.
+    Unauthorized:
+      description: Falta el token o no corresponde a una sesión vigente.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: unauthorized
+              message: No autorizado.
+    Forbidden:
+      description: El usuario no tiene permiso para esta acción.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: forbidden
+              message: No tienes permisos para realizar esta acción.
+    UserNotFound:
+      description: El usuario no existe o no está disponible para quien lo pide.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: not_found
+              message: Usuario no encontrado.
+    InvalidUserID:
+      description: El id no es un UUID válido o es el UUID nulo.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: bad_request
+              message: ID de usuario inválido.
+    ValidationError:
+      description: Hay campos inválidos o ausentes.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: validation_error
+              message: Hay campos inválidos.
+              fields:
+                email: no cumple la regla 'required'
+    TooManyRequests:
+      description: Se llegó al tope de intentos.
+      headers:
+        Retry-After:
+          description: Segundos que faltan para poder volver a intentar.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          example: 900
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: rate_limited
+              message: Demasiados intentos. Intenta de nuevo en 15 minutos.
+    InternalError:
+      description: Error inesperado del servidor.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: internal_error
+              message: Ocurrió un error inesperado.

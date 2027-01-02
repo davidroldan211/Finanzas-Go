@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -20,6 +21,17 @@ func setValidEnv(t *testing.T) {
 	t.Setenv("VERIFICATION_CODE_KEY", strings.Repeat("k", MinVerificationCodeKeyBytes))
 	t.Setenv("RATE_LIMIT_KEY", strings.Repeat("r", MinRateLimitKeyBytes))
 	t.Setenv("TRUSTED_PROXIES", "")
+	t.Setenv("API_DOCS", "")
+}
+
+// unsetEnv quita la variable durante la prueba. t.Setenv deja registrado el
+// valor anterior para restaurarlo.
+func unsetEnv(t *testing.T, key string) {
+	t.Helper()
+	t.Setenv(key, "")
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatalf("unset %s: %v", key, err)
+	}
 }
 
 func TestFromEnv_Valid(t *testing.T) {
@@ -101,6 +113,8 @@ func TestReadEnv_DatabaseWithoutServerSecrets(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	t.Setenv("APP_ENV", "production")
+	// SPEC 08: un API_DOCS inválido tampoco puede impedir las migraciones.
+	t.Setenv("API_DOCS", "yes")
 	t.Setenv("DB_HOST", "db.local")
 	t.Setenv("DB_PORT", "5433")
 	t.Setenv("DB_NAME", "finanzas_test")
@@ -157,5 +171,75 @@ func TestFromEnv_TrustedProxies(t *testing.T) {
 				t.Fatalf("expected %v, got %v", tc.want, cfg.Server.TrustedProxies)
 			}
 		})
+	}
+}
+
+// SPEC 08: /docs está apagado por defecto (C1) y no se puede encender en
+// producción (C2). Solo se admiten exactamente "true" y "false".
+func TestFromEnv_APIDocs(t *testing.T) {
+	const absent = "<ausente>"
+	cases := []struct {
+		name, env, flag string
+		want            bool
+		wantErr         error
+	}{
+		{"ausente", "development", absent, false, nil},
+		{"ausente sin APP_ENV", absent, absent, false, nil},
+		{"vacía", "development", "", false, nil},
+		{"vacía sin APP_ENV", absent, "", false, nil},
+		{"false", "development", "false", false, nil},
+		{"true", "development", "true", true, nil},
+		{"true sin APP_ENV", absent, "true", true, nil},
+		{"true en otro entorno", "staging", "true", true, nil},
+		{"producción sin la variable", "production", absent, false, nil},
+		{"producción vacía", "production", "", false, nil},
+		{"producción false", "production", "false", false, nil},
+		{"producción true", "production", "true", false, ErrDocsInProduction},
+		{"producción inválida", "production", "1", false, ErrInvalidDocsFlag},
+		{"1", "development", "1", false, ErrInvalidDocsFlag},
+		{"0", "development", "0", false, ErrInvalidDocsFlag},
+		{"yes", "development", "yes", false, ErrInvalidDocsFlag},
+		{"TRUE", "development", "TRUE", false, ErrInvalidDocsFlag},
+		{"False", "development", "False", false, ErrInvalidDocsFlag},
+		{"true con espacios", "development", " true ", false, ErrInvalidDocsFlag},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setValidEnv(t)
+			t.Setenv("TRUSTED_PROXIES", "none") // obligatoria en producción
+			for key, value := range map[string]string{"APP_ENV": tc.env, "API_DOCS": tc.flag} {
+				if value == absent {
+					unsetEnv(t, key)
+				} else {
+					t.Setenv(key, value)
+				}
+			}
+
+			cfg, err := fromEnv()
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("expected %v, got %v", tc.wantErr, err)
+				}
+				if cfg != nil {
+					t.Fatal("expected no config when API_DOCS is rejected")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("fromEnv returned error: %v", err)
+			}
+			if cfg.Docs.Enabled != tc.want {
+				t.Fatalf("expected Enabled=%v, got %v", tc.want, cfg.Docs.Enabled)
+			}
+		})
+	}
+}
+
+func TestReadEnv_InvalidAPIDocsStaysDisabled(t *testing.T) {
+	for _, value := range []string{"1", "yes", "TRUE", " true "} {
+		t.Setenv("API_DOCS", value)
+		if readEnv().Docs.Enabled {
+			t.Fatalf("API_DOCS=%q must not enable the docs", value)
+		}
 	}
 }
