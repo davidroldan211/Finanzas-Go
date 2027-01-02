@@ -1,6 +1,6 @@
 # Glosario del dominio — Finanzas-Go
 
-> Fase F0 del [roadmap](../roadmap.html). Estado: **aprobado** · 2026-11-14
+> Fase F0 del [roadmap](../roadmap.html). Estado: **aprobado** · 2026-11-14 · **cambios propuestos** el 2027-01-02
 
 Un solo significado por término. Specs, código, interfaz y conversaciones con la IA usan estas palabras con este sentido. Si un término nuevo aparece en una spec, se agrega aquí primero.
 
@@ -33,33 +33,46 @@ La columna **En la interfaz** indica cómo se le muestra al usuario cuando el t�
 | **Tasa de cambio** | Cuántas unidades de la moneda principal equivalen a una unidad de otra moneda en una fecha dada. La app toma una tasa diaria de una fuente pública y el usuario puede ajustarla. Solo se usa para consolidar; nunca cambia los montos registrados. | — |
 | **Tasa ajustada** | Tasa de cambio que el usuario corrigió a mano para una fecha; reemplaza a la automática en sus totales. | — |
 
-## Cuentas
+## Productos
 
 | Término | Definición | En la interfaz |
 |---|---|---|
-| **Cuenta** | Lugar donde el usuario tiene dinero o una deuda. Tiene nombre, tipo, moneda y saldo. **No** es la cuenta de usuario para iniciar sesión. | "Mis cuentas" |
-| **Tipo de cuenta** | Clasificación de una cuenta: efectivo, cuenta de ahorros, cuenta corriente, billetera digital, tarjeta de crédito. (Préstamo llega después del MVP.) | — |
-| **Cuenta de activo** | Cuenta cuyo saldo es dinero que el usuario tiene: efectivo, ahorros, corriente, billetera digital. | "Lo que tengo" |
-| **Cuenta de pasivo** | Cuenta cuyo saldo es dinero que el usuario debe: tarjeta de crédito, préstamo. | "Lo que debo" |
-| **Saldo inicial** | Saldo de la cuenta en el momento en que el usuario empieza a registrarla. Punto de partida del saldo. | — |
-| **Saldo** | Saldo inicial más todos los movimientos vigentes de la cuenta. Siempre en la moneda de la cuenta. | — |
+| **Producto** | Lugar donde el usuario tiene dinero o una deuda. Tiene nombre, tipo, moneda y saldo. | "Mis productos" |
+| **Tipo de producto** | Clasificación de un producto. De ahorro: efectivo, cuenta de ahorros, cuenta corriente, billetera digital, inversión, ahorro programado y Me deben. De crédito: tarjeta de crédito, préstamo y Debo. | — |
+| **Producto de ahorro** | Producto cuyo saldo es dinero que el usuario tiene. | "Lo que tengo" |
+| **Producto de crédito** | Producto cuyo saldo es dinero que el usuario debe. | "Lo que debo" |
+| **Inversión** | Producto de ahorro cuyo valor puede subir o bajar sin que el usuario mueva dinero: fondos, fiducias, acciones. Las ganancias se registran como ingreso. | — |
+| **Ahorro programado** | Producto de ahorro con un destino, o que no se puede usar de inmediato: ahorro para vivienda, cesantías. | — |
+| **Préstamo** | Producto de crédito por dinero recibido que se devuelve con el tiempo. | — |
+| **Me deben** | Producto de ahorro con lo que otras personas le deben al usuario. | "Me deben" |
+| **Debo** | Producto de crédito con lo que el usuario les debe a otras personas. | "Debo" |
+| **Persona** | Alguien que le debe al usuario o a quien él le debe. Solo nombre y una nota opcional; no es un usuario de la app. | — |
+| **Entidad** | Banco u organización a la que pertenece un producto. | — |
+| **Saldo inicial** | Saldo del producto en la fecha en que el usuario empieza a registrarlo. Punto de partida del saldo; no es un ingreso. | — |
+| **Saldo** | Saldo inicial más lo que entró y menos lo que salió en los movimientos vigentes. Siempre en la moneda del producto. | — |
 | **Cupo** | Monto máximo que el banco permite deber en una tarjeta de crédito. | — |
-| **Cupo disponible** | Cupo menos el saldo adeudado de la tarjeta. | — |
+| **Cupo disponible** | Cupo menos la deuda de la tarjeta. No es dinero del usuario ni cuenta en su patrimonio. | — |
+| **Tasa EA** | Tasa de interés efectiva anual de un producto de crédito. Informativa: la app no calcula intereses en el MVP. | — |
 | **Fecha de corte** | Día del mes en que el banco cierra el periodo de la tarjeta y calcula lo que hay que pagar. | — |
 | **Fecha límite de pago** | Último día para pagar lo facturado al corte sin cargos de mora. | — |
-| **Saldo a pagar del periodo** | Lo que se gastó con la tarjeta entre el corte anterior y el último corte, menos lo que ya se pagó. | "Lo que debo pagar" |
-| **Cuenta archivada** | Cuenta que ya no se usa. Conserva su historial y sigue contando en reportes pasados, pero no aparece para registrar movimientos nuevos. | — |
-| **Patrimonio** | Suma de los saldos de las cuentas de activo menos la suma de los saldos de las cuentas de pasivo, convertida a la moneda principal. | "Mi patrimonio" o "Total" |
+| **Cuotas** | Número de pagos mensuales en que se divide una compra con tarjeta. Por defecto, una. | — |
+| **Comprometido** | Suma de las cuotas que faltan por facturar. | "Te falta por pagar" |
+| **Saldo a pagar del periodo** | Las cuotas que entran en el último corte, más otros cargos, menos lo que ya se pagó. | "Lo que debo pagar" |
+| **Producto archivado** | Producto que ya no se usa. Conserva su historial y sigue contando en reportes pasados, pero no aparece para registrar movimientos nuevos. | — |
+| **Patrimonio** | Lo que el usuario tiene en productos de ahorro menos lo que debe en productos de crédito, convertido a la moneda principal. | "Mi patrimonio" o "Total" |
 
 ## Movimientos
 
 | Término | Definición | En la interfaz |
 |---|---|---|
-| **Movimiento** | Registro de dinero que entra, sale o se mueve. Tiene monto, fecha (hoy o anterior; en el MVP no hay fechas futuras), cuenta, descripción opcional y, si aplica, categoría. Es el dato central de la app. | — |
-| **Ingreso** | Movimiento que aumenta el dinero del usuario desde fuera (salario, pago recibido). Lleva categoría de ingreso. | — |
-| **Gasto** | Movimiento que disminuye el dinero del usuario hacia fuera (compra, servicio). Lleva categoría de gasto. Una compra con tarjeta de crédito es un gasto en la cuenta de la tarjeta. | — |
-| **Transferencia** | Movimiento de dinero entre dos cuentas del mismo usuario. No es ingreso ni gasto y no lleva categoría. Si las cuentas tienen monedas distintas, registra el monto que sale y el que llega; la tasa queda implícita. | — |
-| **Pago de tarjeta** | Transferencia desde una cuenta de activo hacia una tarjeta de crédito. Reduce la deuda; el gasto ya se contó cuando se usó la tarjeta. | — |
+| **Movimiento** | Registro de dinero que entra, sale o se traslada. Tiene valor, fecha (hoy o anterior; en el MVP no hay fechas futuras), producto, descripción opcional y, si aplica, categoría. Es el dato central de la app. | — |
+| **Ingreso** | Movimiento que aumenta el dinero del usuario desde fuera (salario, rendimientos). Lleva categoría de ingreso. | — |
+| **Gasto** | Movimiento que disminuye el dinero del usuario hacia fuera (compra, servicio, dinero enviado a otra persona). Lleva categoría de gasto. Una compra con tarjeta de crédito es un gasto en la tarjeta. | — |
+| **Devolución** | Dinero de un gasto que regresa, como una compra devuelta a la tienda. Lleva la categoría del gasto y lo resta; no es un ingreso. | — |
+| **Traslado** | Movimiento de dinero entre dos productos del mismo usuario. No es ingreso ni gasto. Si los productos tienen monedas distintas, registra el valor que sale y el que entra; la tasa queda implícita. | — |
+| **Aporte** | Traslado con una categoría de aporte, para ahorrar o abonar a un préstamo. Cuenta en el presupuesto, pero no es un gasto. | — |
+| **Pago de tarjeta** | Traslado desde un producto de ahorro hacia una tarjeta de crédito. Reduce la deuda y no lleva categoría: el gasto ya se contó al usar la tarjeta. | — |
+| **Gasto compartido** | Pago que cubre la parte del usuario y la de otras personas. Solo su parte es un gasto; lo demás queda en Me deben. | "Pagué por varios" |
 | **Corrección** | Cambio a un movimiento existente, sin importar su antigüedad. Queda registro de qué cambió y cuándo. | "Editar" |
 | **Anulación** | Marcar un movimiento como no válido. Deja de afectar saldos y reportes, pero no se borra. | "Anular" |
 | **Movimiento recurrente** | Plantilla que genera movimientos con una periodicidad (mensual, quincenal…). Posterior al MVP. | — |
@@ -68,7 +81,8 @@ La columna **En la interfaz** indica cómo se le muestra al usuario cuando el t�
 
 | Término | Definición | En la interfaz |
 |---|---|---|
-| **Categoría** | Clasificación de un ingreso o un gasto según su propósito (Mercado, Transporte, Salario). Cada categoría es de ingreso o de gasto, no de ambos. | — |
+| **Categoría** | Clasificación de un movimiento según su propósito (Mercado, Transporte, Salario). | — |
+| **Naturaleza** | Dónde se puede usar una categoría: ingreso, gasto o aporte. Cada categoría tiene una sola. | — |
 | **Categoría predeterminada** | Categoría que la app crea para cada usuario nuevo. El usuario puede renombrarla o archivarla. | — |
 | **Categoría propia** | Categoría creada por el usuario. | — |
 | **Subcategoría** | Categoría dentro de otra. Posterior al MVP. | — |
@@ -79,14 +93,18 @@ La columna **En la interfaz** indica cómo se le muestra al usuario cuando el t�
 |---|---|---|
 | **Periodo** | Rango de fechas para agrupar movimientos. En el MVP, el mes calendario. | — |
 | **Resumen mensual** | Total de ingresos, total de gastos, diferencia y gasto por categoría de un periodo, en la moneda principal. | "Mi mes" |
-| **Presupuesto** | Monto máximo que el usuario planea gastar en una categoría durante un periodo. Posterior al MVP (v1.1). | — |
+| **Presupuesto** | Monto que el usuario planea para una categoría de gasto o de aporte en un mes. Puede valer desde un mes en adelante o solo para ese mes. | — |
+| **Ejecutado** | Lo que ya se usó de un presupuesto en el mes: los gastos de la categoría menos sus devoluciones, o los aportes. | "Llevas" |
 | **Meta de ahorro** | Monto objetivo con fecha límite opcional que el usuario quiere reunir. Posterior al MVP (v1.2). | "Meta" |
-| **Aporte** | Monto que el usuario asigna a una meta de ahorro. | — |
+| **Aporte a una meta** | Monto que el usuario asigna a una meta de ahorro. Posterior al MVP (v1.2). | — |
 
 ## Términos que no usamos
 
 | No usar | Usar | Motivo |
 |---|---|---|
+| Cuenta (donde hay dinero) | Producto | Una fiducia o un préstamo no son cuentas, y se confunde con la cuenta de usuario. Sí se usa en "cuenta de ahorros" y "cuenta corriente", que son tipos de producto. |
+| Transferencia (entre productos propios) | Traslado | En Colombia también es enviarle dinero a otra persona, y eso es un gasto. |
+| Egreso | Gasto | Es la palabra que usa la gente. |
 | Transacción | Movimiento | "Transacción" se confunde con transacción de base de datos. |
 | Débito / crédito (contables) | Gasto / ingreso, o "sale" / "entra" | El usuario no es contador; y "crédito" choca con "tarjeta de crédito". |
 | Balance | Saldo o patrimonio | Ambiguo. |

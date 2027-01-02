@@ -17,8 +17,9 @@
 | Credenciales | Contraseña, códigos de verificación, tokens de sesión | Restringido | Nunca se guardan en claro ni aparecen en logs. |
 | Secretos de la plataforma | Clave de firma de tokens, credenciales de base de datos | Restringido | Fuera del repositorio. |
 | Datos de identificación | Correo, nombre, apellido | Confidencial | El correo identifica al usuario y sirve para recuperar el acceso. |
-| Datos financieros | Cuentas, saldos, movimientos, montos, patrimonio | Confidencial | Revelan nivel de ingresos, hábitos y deudas. |
-| Texto libre | Descripciones y notas de movimientos, nombres de categorías y cuentas | Confidencial, posiblemente **sensible** | El usuario puede escribir cosas como "cita psiquiatra", "diezmo" o "abogado divorcio", que revelan salud, religión o vida privada. Se trata como dato sensible. |
+| Datos financieros | Productos, saldos, movimientos, montos, presupuestos, patrimonio | Confidencial | Revelan nivel de ingresos, hábitos y deudas. |
+| Texto libre | Descripciones y notas de movimientos, nombres de categorías y productos | Confidencial, posiblemente **sensible** | El usuario puede escribir cosas como "cita psiquiatra", "diezmo" o "abogado divorcio", que revelan salud, religión o vida privada. Se trata como dato sensible. |
+| Datos de otras personas | Nombre y nota de quien le debe al usuario, o a quien él le debe | Confidencial | Son de alguien que no usa la app ni autorizó guardarlos. Solo nombre y nota; nunca teléfono, correo ni documento. |
 | Preferencias | Moneda principal, zona horaria | Confidencial | Bajo impacto, pero personal. Excepción al nivel Confidencial: un administrador puede ver la moneda principal para dar soporte, pero no cambiarla (SPEC 07). |
 | Eventos de seguridad | Intentos de inicio de sesión, cambios de contraseña | Interno | Contienen IP y correo: se minimizan y tienen retención limitada. |
 | Métricas agregadas | Número de usuarios, movimientos por día | Interno | Sin datos individuales. |
@@ -35,7 +36,7 @@ Decisión de producto. Una spec que necesite alguno de estos datos requiere revi
 - Ubicación del dispositivo.
 - Fotos de recibos o documentos (al menos hasta F8).
 
-Para que el usuario distinga sus cuentas basta con un nombre libre ("Bancolombia ahorros", "Visa ****1234" si él mismo decide escribirlo).
+Para que el usuario distinga sus productos basta con un nombre libre ("Bancolombia ahorros", "Visa ****1234" si él mismo decide escribirlo).
 
 ## 3. Normativa a evaluar
 
@@ -45,6 +46,7 @@ Para que el usuario distinga sus cuentas basta con un nombre libre ("Bancolombia
 - **Datos sensibles** según esa ley: el texto libre (sección 1) puede contenerlos. Evaluar si se necesita una autorización específica o un aviso.
 - **Registro Nacional de Bases de Datos (SIC)**: evaluar si aplica según el tipo y tamaño de la entidad que opere la app.
 - **Transferencia internacional de datos**: si la base de datos o algún proveedor (correo, hosting, IA) está fuera de Colombia.
+- **Datos de terceros**: nombres de personas que el usuario registra en gastos compartidos. Evaluar si el uso personal queda exceptuado o si exige un aviso.
 - **Usuarios fuera de Colombia**: el MVP apunta a Colombia, pero cualquiera puede registrarse. Decidir si se limita o si se evalúa otra normativa.
 
 Consecuencia para el alcance: HU-21 (exportar y borrar mis datos) probablemente pase de "Should" a "Must" antes del lanzamiento.

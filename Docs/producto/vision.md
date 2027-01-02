@@ -1,6 +1,6 @@
 # Visión de producto — Finanzas-Go
 
-> Fase F0 del [roadmap](../roadmap.html). Estado: **aprobado** · 2026-11-14
+> Fase F0 del [roadmap](../roadmap.html). Estado: **aprobado** · 2026-11-14 · **cambios propuestos** el 2027-01-02
 
 ## Declaración de visión
 
@@ -28,7 +28,7 @@ Una persona con ingresos propios suele tener el dinero repartido en varios lugar
 | Tipo | Qué hace | Qué no puede hacer |
 |---|---|---|
 | **Visitante** | Ve información pública, se registra. | Nada que requiera cuenta. |
-| **Usuario** | Gestiona *sus* cuentas, movimientos, presupuestos y metas. Administra su perfil y puede eliminar su cuenta. | Ver o tocar datos de otro usuario. Cambiar su propio rol. |
+| **Usuario** | Gestiona *sus* productos, movimientos, presupuestos y metas. Administra su perfil y puede eliminar su cuenta. | Ver o tocar datos de otro usuario. Cambiar su propio rol. |
 | **Administrador** | Opera la plataforma: soporte, desactivar cuentas abusivas, ver métricas agregadas. | **Ver los datos financieros de los usuarios.** La administración es de la plataforma, no del dinero ajeno. |
 
 Fuera de alcance por ahora: miembros de un hogar o pareja que compartan finanzas (ver F9 del roadmap).
@@ -38,7 +38,7 @@ Fuera de alcance por ahora: miembros de un hogar o pareja que compartan finanzas
 En orden de construcción:
 
 1. **Saber en qué se va el dinero.** Registrar ingresos y gastos por categoría y verlos agrupados por mes.
-2. **Ver el patrimonio total.** Todas las cuentas, tarjetas y deudas en un solo número, en la moneda principal del usuario, aunque haya cuentas en otras monedas.
+2. **Ver el patrimonio total.** Todos los productos, lo que tiene y lo que debe, en un solo número, en la moneda principal del usuario, aunque haya productos en otras monedas.
 3. **Controlar el presupuesto.** Fijar un límite por categoría y mes, y enterarse antes de pasarse.
 4. **Ahorrar para metas.** Metas con monto, fecha y avance visible.
 
@@ -58,7 +58,9 @@ Las cuatro forman parte de la visión. El [alcance](alcance.md) define cuáles e
 2. **Los números siempre cuadran.** Un saldo incorrecto destruye la confianza. La exactitud está por encima de las funcionalidades.
 3. **Privacidad por defecto.** Se pide el mínimo de datos, nadie más ve los del usuario (tampoco los administradores) y el usuario puede llevárselos o borrarlos.
 4. **Construir por partes.** Cada entrega es usable por sí sola y resuelve un problema completo antes de empezar el siguiente.
-5. **Hablar como la gente.** "Tarjeta de crédito", "lo que debo", "lo que tengo"; no "pasivo corriente".
+5. **Construir para la mayoría.** La app nació de la necesidad de una persona, pero no se diseña solo para ella. Ante la duda, gana lo que le sirve a más gente.
+6. **Mostrar consecuencias, no juzgar.** La app ayuda a mejorar hábitos dejando ver el efecto de cada decisión, como lo que queda comprometido al comprar a cuotas. No regaña ni recomienda productos financieros.
+7. **Hablar como la gente.** "Tarjeta de crédito", "lo que debo", "lo que tengo"; no "pasivo corriente".
 
 ## Cómo sabremos que funciona
 
@@ -76,6 +78,7 @@ Indicadores iniciales, a ajustar después de la beta (F6):
 - Las personas están dispuestas a registrar movimientos a mano si hacerlo es rápido.
 - Ver el patrimonio consolidado (incluyendo deudas) es suficientemente valioso para volver a la app.
 - Las tasas de cambio aproximadas bastan para el patrimonio consolidado; nadie necesita precisión contable.
+- Muchas personas compran a cuotas y no saben cuánto tienen comprometido. Hoy la única evidencia es la experiencia de quien creó la app: conviene hablar con 3 a 5 personas antes de diseñar el cliente.
 - El usuario colombiano típico usa billeteras digitales (Nequi, Daviplata) además de bancos.
 
 ## Decisiones tomadas
@@ -87,3 +90,5 @@ Indicadores iniciales, a ajustar después de la beta (F6):
 | 2026-11-14 | Entrada de movimientos en el MVP: manual. |
 | 2026-11-14 | Los cuatro problemas forman parte de la visión; se construyen por partes (ver [alcance](alcance.md)). |
 | 2026-11-14 | Tasas de cambio automáticas con ajuste manual; tarjeta de crédito completa (cupo, corte y pago) desde el MVP; sin movimientos futuros en el MVP; movimientos siempre corregibles con historial. Detalle en [alcance, sección 5](alcance.md#5-decisiones-de-alcance). |
+| 2027-01-02 | "Producto" reemplaza a "cuenta". Préstamos, presupuesto, compras a cuotas y gastos compartidos entran al MVP. Detalle en el [modelo de datos](modelo-de-datos.md). |
+| 2027-01-02 | Sugerir inversiones, o usar los movimientos para otro fin que no sea el servicio al usuario, queda fuera hasta una revisión legal y con autorización expresa de cada persona. |
