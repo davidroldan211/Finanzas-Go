@@ -1,6 +1,6 @@
 # SPEC 09 — Saber quién tiene la sesión
 
-> **Estado:** aprobado
+> **Estado:** Implementado
 > **Tipo:** feat
 > **Depende de:** SPEC 04, SPEC 07, SPEC 08
 > **Historias:** —
@@ -115,7 +115,7 @@ Las fallas del login no cambian, y ninguna incluye `user_id`.
 
 ## 6. Criterios de aceptación
 
-- [ ] `make ci` y `make golangci` pasan. (`golangci` en el CI si no está instalado en local)
+- [x] `make ci` y `make golangci` pasan. (`golangci` en el CI si no está instalado en local)
 - [x] De punta a punta: un usuario nuevo se registra, confirma su correo y entra; con el `user_id` del login lee sus preferencias, sin consultar la base. (prueba manual)
 - [x] `GET /users/me` devuelve lo mismo que `GET /users/:id` con el propio id, para un `user` y un `admin`. (C1; prueba de handler y prueba manual)
 - [x] `GET /users/me?id=<otro usuario>` devuelve al usuario de la sesión. (C1; prueba de handler y prueba manual)
