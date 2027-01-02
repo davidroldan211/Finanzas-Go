@@ -14,6 +14,7 @@ import (
 	"finanzas-api/internal/shared/attempts"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -22,14 +23,14 @@ import (
 // reutiliza.
 type mockAuthUseCase struct {
 	in.AuthService // los métodos que una prueba no define entran en pánico
-	loginFunc      func(ctx context.Context, cmd in.LoginCommand) (string, error)
+	loginFunc      func(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error)
 }
 
-func (m *mockAuthUseCase) Login(ctx context.Context, cmd in.LoginCommand) (string, error) {
+func (m *mockAuthUseCase) Login(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
 	if m.loginFunc != nil {
 		return m.loginFunc(ctx, cmd)
 	}
-	return "", nil
+	return in.LoginResult{}, nil
 }
 
 func setupRouter(handler *AuthHandler) *gin.Engine {
@@ -41,8 +42,8 @@ func setupRouter(handler *AuthHandler) *gin.Engine {
 
 func TestLoginSuccess(t *testing.T) {
 	mockUseCase := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
-			return "mocked_token", nil
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
+			return in.LoginResult{Token: "mocked_token"}, nil
 		},
 	}
 	h := NewAuthHandler(mockUseCase)
@@ -76,8 +77,8 @@ func TestLoginValidationError(t *testing.T) {
 
 func TestLogin_Unauthorized(t *testing.T) {
 	mockUC := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
-			return "", domain.ErrInvalidCredentials
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
+			return in.LoginResult{}, domain.ErrInvalidCredentials
 		},
 	}
 	h := NewAuthHandler(mockUC)
@@ -96,8 +97,8 @@ func TestLogin_Unauthorized(t *testing.T) {
 
 func TestLogin_GenericError_DoesNotLeakMessage(t *testing.T) {
 	mockUC := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
-			return "", errors.New("conexión perdida con postgres en 10.0.0.9")
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
+			return in.LoginResult{}, errors.New("conexión perdida con postgres en 10.0.0.9")
 		},
 	}
 	h := NewAuthHandler(mockUC)
@@ -118,8 +119,8 @@ func TestLogin_GenericError_DoesNotLeakMessage(t *testing.T) {
 
 func TestLogin_EmailNotVerified_Returns403(t *testing.T) {
 	mockUC := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
-			return "", domain.ErrEmailNotVerified
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
+			return in.LoginResult{}, domain.ErrEmailNotVerified
 		},
 	}
 	router := setupRouter(NewAuthHandler(mockUC))
@@ -141,9 +142,9 @@ func TestLogin_EmailNotVerified_Returns403(t *testing.T) {
 func TestLogin_RateLimited_Returns429WithRetryAfter(t *testing.T) {
 	var got in.LoginCommand
 	router := setupRouter(NewAuthHandler(&mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
 			got = cmd
-			return "", &attempts.LimitError{RetryAfter: 12 * time.Minute}
+			return in.LoginResult{}, &attempts.LimitError{RetryAfter: 12 * time.Minute}
 		},
 	}))
 	req := httptest.NewRequest("POST", "/login", bytes.NewBufferString(`{"email":"test@example.com","password":"x"}`))
@@ -156,4 +157,58 @@ func TestLogin_RateLimited_Returns429WithRetryAfter(t *testing.T) {
 	assert.Equal(t, "720", w.Header().Get("Retry-After"))
 	assert.Contains(t, w.Body.String(), `"code":"rate_limited"`)
 	assert.Equal(t, "203.0.113.7", got.ClientIP)
+}
+
+// --- SPEC 09 ---
+
+var loggedID = uuid.MustParse("11111111-1111-1111-1111-111111111111")
+
+func postLogin(result in.LoginResult, err error) *httptest.ResponseRecorder {
+	router := setupRouter(NewAuthHandler(&mockAuthUseCase{
+		loginFunc: func(context.Context, in.LoginCommand) (in.LoginResult, error) { return result, err },
+	}))
+	req := httptest.NewRequest("POST", "/login", bytes.NewBufferString(`{"email":"ana@ejemplo.co","password":"x"}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	return w
+}
+
+func TestLogin_Success_ReturnsExactlyTokenAndUserID(t *testing.T) {
+	w := postLogin(in.LoginResult{Token: "mocked_token", UserID: loggedID}, nil)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"token":"mocked_token","user_id":"11111111-1111-1111-1111-111111111111"}`, w.Body.String())
+}
+
+// El doble devuelve un usuario junto con el error para probar que el handler
+// no lo escribe (C2).
+func TestLogin_Failures_DoNotContainUserID(t *testing.T) {
+	for name, err := range map[string]error{
+		"credenciales inválidas": domain.ErrInvalidCredentials,
+		"usuario inactivo":       domain.ErrUserInactive,
+		"correo sin verificar":   domain.ErrEmailNotVerified,
+		"tope de intentos":       &attempts.LimitError{RetryAfter: time.Minute},
+		"falla interna":          errors.New("falla de infraestructura"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := postLogin(in.LoginResult{Token: "mocked_token", UserID: loggedID}, err)
+
+			assert.NotEqual(t, http.StatusOK, w.Code)
+			assert.NotContains(t, w.Body.String(), "user_id")
+			assert.NotContains(t, w.Body.String(), loggedID.String())
+			assert.NotContains(t, w.Body.String(), "mocked_token")
+		})
+	}
+}
+
+// Un correo desconocido no tiene usuario y una contraseña incorrecta sí: la
+// respuesta no puede distinguirlos (C2).
+func TestLogin_UnknownEmailAndWrongPassword_SameBody(t *testing.T) {
+	unknown := postLogin(in.LoginResult{}, domain.ErrInvalidCredentials)
+	wrong := postLogin(in.LoginResult{UserID: loggedID}, domain.ErrInvalidCredentials)
+
+	assert.Equal(t, http.StatusUnauthorized, unknown.Code)
+	assert.Equal(t, unknown.Code, wrong.Code)
+	assert.Equal(t, unknown.Body.String(), wrong.Body.String())
 }

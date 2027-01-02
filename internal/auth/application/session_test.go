@@ -22,7 +22,7 @@ type fakeSessions struct {
 	calls   []string
 	created *domain.Session
 
-	findErr, touchErr, err error
+	findErr, touchErr, createErr, err error
 }
 
 func (f *fakeSessions) log(parts ...string) { f.calls = append(f.calls, strings.Join(parts, " ")) }
@@ -30,7 +30,7 @@ func (f *fakeSessions) log(parts ...string) { f.calls = append(f.calls, strings.
 func (f *fakeSessions) Create(ctx context.Context, s *domain.Session) error {
 	f.log("create", s.UserID.String())
 	f.created = s
-	return f.err
+	return errors.Join(f.createErr, f.err)
 }
 func (f *fakeSessions) FindByTokenHash(ctx context.Context, hash string) (*domain.Session, domain.SessionOwner, error) {
 	f.log("find")
@@ -68,10 +68,15 @@ func (f *fakeSessions) DeleteExpired(ctx context.Context, userID uuid.UUID, now 
 }
 
 // fakeSessionTokens usa un "hash" legible, distinto del token.
-type fakeSessionTokens struct{}
+type fakeSessionTokens struct{ generateErr error }
 
-func (fakeSessionTokens) Generate() (string, error) { return presented, nil }
-func (fakeSessionTokens) Hash(token string) string  { return "sha(" + token + ")" }
+func (g fakeSessionTokens) Generate() (string, error) {
+	if g.generateErr != nil {
+		return "", g.generateErr
+	}
+	return presented, nil
+}
+func (fakeSessionTokens) Hash(token string) string { return "sha(" + token + ")" }
 
 const presented = "valor-de-prueba"
 

@@ -10,10 +10,9 @@ import (
 
 // AuthService es el puerto de entrada del módulo auth.
 type AuthService interface {
-	// Login abre una sesión y devuelve su token en claro. Es la única vez
-	// que el token existe fuera del cliente: la base guarda su hash. Con
-	// demasiados fallos devuelve *attempts.LimitError (SPEC 05).
-	Login(ctx context.Context, cmd LoginCommand) (string, error)
+	// Login abre una sesión y devuelve su token en claro y el usuario que
+	// entró. Con demasiados fallos devuelve *attempts.LimitError (SPEC 05).
+	Login(ctx context.Context, cmd LoginCommand) (LoginResult, error)
 	// Authenticate valida el token de una petición. Lo usa el guard.
 	// Devuelve domain.ErrInvalidToken ante cualquier token que no sirva
 	// (desconocido, de una sesión cerrada o vencida, o de un usuario
@@ -36,4 +35,11 @@ type LoginCommand struct {
 	Email    string
 	Password string
 	ClientIP string
+}
+
+// LoginResult es una sesión recién abierta. Token solo existe aquí y en la
+// respuesta al cliente: la base guarda su hash.
+type LoginResult struct {
+	Token  string
+	UserID uuid.UUID
 }

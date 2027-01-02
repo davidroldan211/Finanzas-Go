@@ -120,6 +120,7 @@ func TestContract_Users(t *testing.T) {
 
 	const (
 		users        = "/api/v1/users"
+		me           = users + "/me"
 		one          = users + "/11111111-1111-1111-1111-111111111111"
 		prefs        = one + "/preferences"
 		change       = one + "/email-change"
@@ -165,6 +166,9 @@ func TestContract_Users(t *testing.T) {
 		{"listado sin ser admin", "GET", users, contractAsUser, "", nil, 403, `"forbidden"`},
 		{"listado negativo", "GET", users + "?limit=-1", contractAsAdmin, "", invalid("pagination", "limit y offset deben ser no negativos"), 422, `"pagination"`},
 		{"listado con falla", "GET", users, contractAsAdmin, "", failure, 500, `"internal_error"`},
+
+		{"perfil propio", "GET", me, contractAsUser, "", nil, 200, `"full_name"`},
+		{"perfil propio sin usuario", "GET", me, contractAsUser, "", domain.ErrUserNotFound, 404, "Usuario no encontrado."},
 
 		{"consulta", "GET", one, contractAsUser, "", nil, 200, `"full_name"`},
 		{"consulta con id mal formado", "GET", users + "/abc", contractAsUser, "", nil, 400, "ID de usuario inválido."},
@@ -235,6 +239,7 @@ func TestContract_Users(t *testing.T) {
 	// Toda ruta con sesión responde 401 sin ella, y 500 si falla al
 	// comprobarla o en el caso de uso.
 	guarded := []struct{ method, path, body string }{
+		{"GET", me, ""},
 		{"GET", one, ""},
 		{"PUT", one, updateBody},
 		{"DELETE", one, ""},

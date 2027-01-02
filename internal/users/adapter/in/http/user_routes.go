@@ -20,6 +20,9 @@ func SetupUserRoutes(router *gin.Engine, userHandler *UserHandler, authMiddlewar
 		// GET /api/v1/users - Listar usuarios (solo admin)
 		userRoutes.GET("", authMiddleware("admin"), userHandler.ListUsers)
 
+		// GET /api/v1/users/me - El usuario de la sesión
+		userRoutes.GET("/me", authMiddleware("user", "admin"), userHandler.GetMe)
+
 		// GET /api/v1/users/:id - El propio usuario o un admin
 		userRoutes.GET("/:id", authMiddleware("user", "admin"), userHandler.GetUser)
 

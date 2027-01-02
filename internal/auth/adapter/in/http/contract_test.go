@@ -15,6 +15,7 @@ import (
 	"finanzas-api/internal/shared/attempts"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -24,11 +25,11 @@ type contractService struct {
 	err error
 }
 
-func (s contractService) Login(context.Context, in.LoginCommand) (string, error) {
+func (s contractService) Login(context.Context, in.LoginCommand) (in.LoginResult, error) {
 	if s.err != nil {
-		return "", s.err
+		return in.LoginResult{}, s.err
 	}
-	return "token-ficticio", nil
+	return in.LoginResult{Token: "token-ficticio", UserID: uuid.MustParse("11111111-1111-1111-1111-111111111111")}, nil
 }
 func (s contractService) Logout(context.Context, domain.Identity) error    { return s.err }
 func (s contractService) LogoutAll(context.Context, domain.Identity) error { return s.err }
@@ -56,7 +57,7 @@ func TestContract_Auth(t *testing.T) {
 		want   string // fragmento que confirma por qué rama respondió
 	}
 	cases := []contractCase{
-		{"login", login, "", validBody, nil, http.StatusOK, `"token"`},
+		{"login", login, "", validBody, nil, http.StatusOK, `"user_id"`},
 		{"login sin JSON", login, "", "{", nil, http.StatusBadRequest, `"bad_request"`},
 		{"login con credenciales inválidas", login, "", validBody, domain.ErrInvalidCredentials, http.StatusUnauthorized, "Credenciales inválidas."},
 		{"login de usuario inactivo", login, "", validBody, domain.ErrUserInactive, http.StatusUnauthorized, "El usuario está inactivo."},

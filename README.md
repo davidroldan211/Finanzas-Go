@@ -118,11 +118,7 @@ Para probar una ruta con sesión:
 2. Copia el `token` de la respuesta, pulsa **Authorize** y pégalo.
 3. Ejecuta cualquier ruta con candado. El token se pierde al recargar la página.
 
-Algunas rutas piden el id del usuario. En local se consulta en la base:
-
-```bash
-docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT id, email FROM users"'
-```
+Algunas rutas piden el id del usuario. El tuyo es el `user_id` que devuelve el login; también lo da `GET /api/v1/users/me` con la sesión abierta.
 
 Los códigos que la API envía por correo se ven en Mailpit: http://localhost:8025.
 
@@ -133,8 +129,8 @@ El catálogo es [`internal/apidocs/openapi.yaml`](internal/apidocs/openapi.yaml)
 [`postman/finanzas-go.postman_collection.json`](postman/finanzas-go.postman_collection.json) trae una petición por cada endpoint, en el orden en que se usan.
 
 1. En Postman, **Import** y elige ese archivo.
-2. En la pestaña **Variables** de la colección, pon tu `email` y `password` de prueba, y en `user_id` tu id (el comando de arriba). Si tu API no usa el puerto 8080, cambia `base_url`.
-3. Ejecuta las carpetas en orden. *Iniciar sesión* guarda el token, y los pasos *Leer el código* lo toman de Mailpit.
+2. En la pestaña **Variables** de la colección, pon tu `email` y `password` de prueba. Si tu API no usa el puerto 8080, cambia `base_url`.
+3. Ejecuta las carpetas en orden. *Iniciar sesión* guarda el token y tu id. Los pasos *Leer el código* guardan el código que llegó a Mailpit.
 
 Si cambias la colección y la exportas al repositorio, revisa que no lleve tu contraseña, tu token ni datos reales.
 

@@ -49,11 +49,11 @@ func NewAuthService(
 // de peticiones simultáneas. Con el tope alcanzado se rechaza también la
 // contraseña correcta; comprobarla le confirmaría a un atacante que acertó.
 // Un correo desconocido cuenta igual que uno registrado (C3).
-func (s *authService) Login(ctx context.Context, cmd in.LoginCommand) (string, error) {
+func (s *authService) Login(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
 	email, ip := attempts.EmailSubject(cmd.Email), attempts.IPSubject(cmd.ClientIP)
 	byEmailIP, byEmail, byIP := attempts.LoginEmailIP.For(email, ip), attempts.LoginEmail.For(email), attempts.LoginIP.For(ip)
 	if err := s.limiter.Take(ctx, byEmailIP, byEmail, byIP); err != nil {
-		return "", err
+		return in.LoginResult{}, err
 	}
 
 	creds, err := s.users.FindByEmail(ctx, cmd.Email)
@@ -62,25 +62,29 @@ func (s *authService) Login(ctx context.Context, cmd in.LoginCommand) (string, e
 		// devuelven el mismo error: defensa contra enumeración de usuarios.
 		// El resultado se descarta: sin usuario nunca hay login.
 		s.verifier.Matches(cmd.Password, s.dummyHash)
-		return "", domain.ErrInvalidCredentials
+		return in.LoginResult{}, domain.ErrInvalidCredentials
 	}
 	if err != nil {
-		return "", err
+		return in.LoginResult{}, err
 	}
 	if !s.verifier.Matches(cmd.Password, creds.PasswordHash) {
-		return "", domain.ErrInvalidCredentials
+		return in.LoginResult{}, domain.ErrInvalidCredentials
 	}
 	s.forgive(ctx, byEmailIP, byEmail, byIP)
 	if !creds.Active {
-		return "", domain.ErrUserInactive
+		return in.LoginResult{}, domain.ErrUserInactive
 	}
 	// Va después de la contraseña a propósito (SPEC 02, C8): con una
 	// contraseña incorrecta la respuesta sigue siendo el 401 genérico.
 	if !creds.EmailVerified {
-		return "", domain.ErrEmailNotVerified
+		return in.LoginResult{}, domain.ErrEmailNotVerified
 	}
 
-	return s.openSession(ctx, creds.UserID)
+	token, err := s.openSession(ctx, creds.UserID)
+	if err != nil {
+		return in.LoginResult{}, err
+	}
+	return in.LoginResult{Token: token, UserID: creds.UserID}, nil
 }
 
 // forgive descuenta el intento de un login con la contraseña correcta. Solo

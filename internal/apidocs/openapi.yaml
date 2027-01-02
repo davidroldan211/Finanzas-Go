@@ -27,9 +27,9 @@ paths:
       operationId: login
       summary: Iniciar sesión
       description: >-
-        Abre una sesión y devuelve su token. La sesión vence a los 7 días sin
-        uso o a los 30 días de iniciada. Al llegar al tope de intentos hay que
-        esperar el tiempo que indica Retry-After.
+        Abre una sesión y devuelve su token y el id del usuario. La sesión
+        vence a los 7 días sin uso o a los 30 días de iniciada. Al llegar al
+        tope de intentos hay que esperar el tiempo que indica Retry-After.
       security: []
       requestBody:
         required: true
@@ -49,6 +49,7 @@ paths:
                 $ref: "#/components/schemas/LoginResponse"
               example:
                 token: token-ficticio-de-ejemplo
+                user_id: 11111111-1111-1111-1111-111111111111
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -252,6 +253,37 @@ paths:
                       message: Hay campos inválidos.
                       fields:
                         pagination: limit y offset deben ser no negativos
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/users/me:
+    get:
+      tags: [users]
+      operationId: getMe
+      summary: Consultar mi perfil
+      description: Devuelve el perfil del usuario de la sesión.
+      responses:
+        "200":
+          description: El usuario de la sesión.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserEnvelope"
+              example:
+                user:
+                  id: 11111111-1111-1111-1111-111111111111
+                  email: ana@ejemplo.co
+                  first_name: Ana
+                  last_name: Pérez
+                  full_name: Ana Pérez
+                  role: user
+                  is_active: true
+                  created_at: "2026-01-15T10:30:00Z"
+                  updated_at: "2026-01-15T10:30:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -1027,11 +1059,15 @@ components:
     LoginResponse:
       type: object
       additionalProperties: false
-      required: [token]
+      required: [token, user_id]
       properties:
         token:
           type: string
           description: Token de sesión. Solo se muestra en esta respuesta.
+        user_id:
+          type: string
+          format: uuid
+          description: Id del usuario que inició sesión.
     ConfirmRequest:
       type: object
       required: [email, code]

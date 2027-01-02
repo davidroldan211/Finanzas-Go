@@ -21,8 +21,8 @@ func TestLogin_Success(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	mockUseCase := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
-			return "mocked_token", nil
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
+			return in.LoginResult{Token: "mocked_token"}, nil
 		},
 	}
 
@@ -45,8 +45,8 @@ func TestLogin_InvalidCredentials(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	mockUseCase := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
-			return "", domain.ErrInvalidCredentials
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
+			return in.LoginResult{}, domain.ErrInvalidCredentials
 		},
 	}
 
@@ -69,8 +69,8 @@ func TestLogin_WrongMethod(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	mockUseCase := &mockAuthUseCase{
-		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (string, error) {
-			return "mocked_token", nil
+		loginFunc: func(ctx context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
+			return in.LoginResult{Token: "mocked_token"}, nil
 		},
 	}
 
