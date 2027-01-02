@@ -1,6 +1,6 @@
 # SPEC 08 — Catálogo de la API con OpenAPI
 
-> **Estado:** aprobado
+> **Estado:** Implementado
 > **Tipo:** feat
 > **Depende de:** SPEC 01, SPEC 02, SPEC 03, SPEC 04, SPEC 05, SPEC 06, SPEC 07
 > **Historias:** —
@@ -145,7 +145,7 @@ El registro de rutas pasa a una función, `registerRoutes`, que usan `main` y la
 
 ## 6. Criterios de aceptación
 
-- [ ] `make ci` y `make golangci` pasan. (`golangci` en el CI si no está instalado en local)
+- [x] `make ci` y `make golangci` pasan. (`golangci` en el CI si no está instalado en local)
 - [x] El catálogo describe las 16 rutas de `/api/v1`, y es OpenAPI 3.0.3 válido. (prueba)
 - [x] Quitar una ruta del catálogo, o registrar una sin documentarla, hace fallar las pruebas y nombra la ruta. (prueba manual en ambos sentidos)
 - [x] Cada código de respuesta documentado tiene un caso de contrato con el handler real. (prueba)
