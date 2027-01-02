@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"time"
 
 	"finanzas-api/internal/users/domain"
 	"finanzas-api/internal/users/port/in"
@@ -76,7 +77,14 @@ func toUserResponse(user *domain.User) UserResponse {
 		Role:      user.Role,
 		FullName:  user.GetFullName(),
 		IsActive:  user.IsActive,
-		CreatedAt: user.CreatedAt.Format("2006-01-02T15:04:05Z"),
-		UpdatedAt: user.UpdatedAt.Format("2006-01-02T15:04:05Z"),
+		CreatedAt: formatUTC(user.CreatedAt),
+		UpdatedAt: formatUTC(user.UpdatedAt),
 	}
+}
+
+// formatUTC escribe la fecha en UTC, con precisión de segundos. La Z del
+// formato es un literal: sin convertir antes, una fecha en la zona local del
+// servidor saldría marcada como UTC con la hora equivocada.
+func formatUTC(t time.Time) string {
+	return t.UTC().Format("2006-01-02T15:04:05Z")
 }
