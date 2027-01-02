@@ -56,7 +56,9 @@ func (s *authService) Login(ctx context.Context, cmd in.LoginCommand) (in.LoginR
 		return in.LoginResult{}, err
 	}
 
-	creds, err := s.users.FindByEmail(ctx, cmd.Email)
+	// Se busca el mismo correo que se cuenta, en minúsculas y sin espacios,
+	// como lo guarda el registro.
+	creds, err := s.users.FindByEmail(ctx, email)
 	if errors.Is(err, domain.ErrUserNotFound) {
 		// Email desconocido y password incorrecta hacen el mismo trabajo y
 		// devuelven el mismo error: defensa contra enumeración de usuarios.

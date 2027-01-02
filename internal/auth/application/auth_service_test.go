@@ -211,3 +211,32 @@ func TestLogin_UserFinderError_Propagates(t *testing.T) {
 	}
 	assertNoSession(t, sessions, got)
 }
+
+// El registro guarda el correo en minúsculas y sin espacios: el login lo
+// busca igual, se escriba como se escriba (issue #43).
+func TestLogin_EmailCaseAndSpaces_FindTheSameUser(t *testing.T) {
+	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
+		if email != activeCredentials.Email {
+			return nil, domain.ErrUserNotFound
+		}
+		return activeCredentials, nil
+	}}
+	for _, email := range []string{"a@b.com", "A@B.com", "A@B.COM", "  a@b.com\t"} {
+		got, err := loginService(finder, &stubPasswordVerifier{}, &fakeSessions{}).
+			Login(context.Background(), in.LoginCommand{Email: email, Password: "x"})
+		if err != nil || got.UserID != ownerID {
+			t.Errorf("%q: expected to log in as %s, got %+v, %v", email, ownerID, got, err)
+		}
+	}
+
+	// Con mayúsculas, un correo desconocido y una contraseña incorrecta
+	// siguen sin distinguirse.
+	wrong := &stubPasswordVerifier{matchesFunc: func(string, string) bool { return false }}
+	for _, email := range []string{"A@B.com", "Ghost@B.com"} {
+		got, err := loginService(finder, wrong, &fakeSessions{}).
+			Login(context.Background(), in.LoginCommand{Email: email, Password: "x"})
+		if !errors.Is(err, domain.ErrInvalidCredentials) || got != (in.LoginResult{}) {
+			t.Errorf("%q: expected ErrInvalidCredentials, got %+v, %v", email, got, err)
+		}
+	}
+}

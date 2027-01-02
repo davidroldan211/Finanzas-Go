@@ -212,3 +212,39 @@ func TestLogin_UnknownEmailAndWrongPassword_SameBody(t *testing.T) {
 	assert.Equal(t, unknown.Code, wrong.Code)
 	assert.Equal(t, unknown.Body.String(), wrong.Body.String())
 }
+
+// Los espacios alrededor del correo no cuentan para validar el formato
+// (issue #43). Lo demás se rechaza igual que antes.
+func TestLogin_EmailSpaces(t *testing.T) {
+	for body, want := range map[string]int{
+		`{"email":"  Ana@Ejemplo.co ","password":"x"}`: http.StatusOK,
+		`{"email":"ana @ejemplo.co","password":"x"}`:   http.StatusUnprocessableEntity,
+		`{"email":"   ","password":"x"}`:               http.StatusUnprocessableEntity,
+		`{"password":"x"}`:                             http.StatusUnprocessableEntity,
+		`{"email":null,"password":"x"}`:                http.StatusUnprocessableEntity,
+		`{"email":7,"password":"x"}`:                   http.StatusBadRequest,
+	} {
+		t.Run(body, func(t *testing.T) {
+			var got string
+			router := setupRouter(NewAuthHandler(&mockAuthUseCase{
+				loginFunc: func(_ context.Context, cmd in.LoginCommand) (in.LoginResult, error) {
+					got = cmd.Email
+					return in.LoginResult{}, nil
+				},
+			}))
+			req := httptest.NewRequest("POST", "/login", bytes.NewBufferString(body))
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, want, w.Code, w.Body.String())
+			if want == http.StatusOK {
+				assert.Equal(t, "Ana@Ejemplo.co", got)
+			} else {
+				assert.Empty(t, got, "una petición inválida no llega al servicio")
+			}
+			if want == http.StatusUnprocessableEntity {
+				assert.Contains(t, w.Body.String(), `"fields":{"email"`)
+			}
+		})
+	}
+}
