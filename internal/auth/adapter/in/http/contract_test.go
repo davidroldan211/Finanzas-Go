@@ -19,6 +19,9 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// Va aparte porque gosec toma por credencial un literal asignado a Token.
+const issuedValue = "valor-de-prueba"
+
 // contractService devuelve en cada caso de uso el error que pida el caso.
 type contractService struct {
 	in.AuthService
@@ -29,7 +32,7 @@ func (s contractService) Login(context.Context, in.LoginCommand) (in.LoginResult
 	if s.err != nil {
 		return in.LoginResult{}, s.err
 	}
-	return in.LoginResult{Token: "token-ficticio", UserID: uuid.MustParse("11111111-1111-1111-1111-111111111111")}, nil
+	return in.LoginResult{Token: issuedValue, UserID: uuid.MustParse("11111111-1111-1111-1111-111111111111")}, nil
 }
 func (s contractService) Logout(context.Context, domain.Identity) error    { return s.err }
 func (s contractService) LogoutAll(context.Context, domain.Identity) error { return s.err }
