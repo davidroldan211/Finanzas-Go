@@ -112,6 +112,7 @@ Todas las rutas se montan bajo `/api/v1` directamente en el `*gin.Engine` compar
 - `internal/<modulo>/adapter/in/http/contract_test.go` envía peticiones a los handlers reales y valida cada respuesta. Todo código documentado necesita un caso. Un módulo nuevo usa su propio tag y su suite: `apidocstest.NewSuite(t, "<modulo>")`, `Send` por caso y `CheckComplete` al final.
 - Los esquemas de respuesta llevan `additionalProperties: false`: un campo sin documentar hace fallar la prueba, y eso también detecta un dato expuesto por error.
 - El archivo es legible por quien tenga acceso a `/docs`: sin secretos, datos reales ni notas sobre debilidades. Los correos de ejemplo son `@ejemplo.co`.
+- `postman/finanzas-go.postman_collection.json` tiene una petición por cada operación del catálogo. `internal/apidocs/postman_test.go` falla si falta o sobra alguna, si no coincide cuáles son públicas o si envía campos que no existen. Se versiona solo con datos ficticios y sin token.
 - `/docs` se sirve solo con `API_DOCS=true`, y el servidor no arranca si además `APP_ENV=production`. No relajar su CSP. Al cambiar la versión de Swagger UI, cambian a la vez la URL y el `integrity` en `index.html`, `swaggerUICDN` en `apidocs.go` y la prueba.
 - `internal/apidocs/apidocstest` y `kin-openapi` solo los importan archivos `_test.go`: no entran al binario.
 

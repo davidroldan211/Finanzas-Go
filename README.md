@@ -128,6 +128,16 @@ Los códigos que la API envía por correo se ven en Mailpit: http://localhost:80
 
 El catálogo es [`internal/apidocs/openapi.yaml`](internal/apidocs/openapi.yaml), en formato OpenAPI 3.0.3. También se puede importar en otras herramientas. Las pruebas fallan si no coincide con las rutas o con las respuestas de la API.
 
+### Postman
+
+[`postman/finanzas-go.postman_collection.json`](postman/finanzas-go.postman_collection.json) trae una petición por cada endpoint, en el orden en que se usan.
+
+1. En Postman, **Import** y elige ese archivo.
+2. En la pestaña **Variables** de la colección, pon tu `email` y `password` de prueba, y en `user_id` tu id (el comando de arriba). Si tu API no usa el puerto 8080, cambia `base_url`.
+3. Ejecuta las carpetas en orden. *Iniciar sesión* guarda el token, y los pasos *Leer el código* lo toman de Mailpit.
+
+Si cambias la colección y la exportas al repositorio, revisa que no lleve tu contraseña, tu token ni datos reales.
+
 ## 🧪 Pruebas
 ```bash
 go test ./...
