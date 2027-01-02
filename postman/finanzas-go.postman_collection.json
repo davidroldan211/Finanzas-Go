@@ -1,0 +1,1054 @@
+{
+  "info": {
+    "name": "Finanzas-Go",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Todos los endpoints de la API, ordenados como se usan.\n\n**Para empezar**\n\n1. Arranca la API (`make run`) y Mailpit (`docker compose up -d`).\n2. En la pestaña *Variables*, pon en `email` y `password` los del usuario con el que vas a probar.\n3. Sigue las carpetas en orden. *Iniciar sesión* guarda el token y los pasos *Leer el código* guardan el código del correo.\n4. Pon en `user_id` tu id. La API todavía no lo devuelve: el README explica cómo sacarlo de la base local.\n\nEl detalle de cada respuesta está en `internal/apidocs/openapi.yaml`, o en `/docs` con `API_DOCS=true`.\n\nEs para uso local. No guardes aquí contraseñas ni tokens reales."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8080",
+      "description": "La API local."
+    },
+    {
+      "key": "mailpit_url",
+      "value": "http://localhost:8025",
+      "description": "Mailpit local, donde llegan los correos."
+    },
+    {
+      "key": "email",
+      "value": "ana@ejemplo.co",
+      "description": "Correo del usuario de prueba."
+    },
+    {
+      "key": "password",
+      "value": "una-clave-de-ejemplo",
+      "description": "Su contraseña: 12 caracteres o más, sin el correo ni el nombre."
+    },
+    {
+      "key": "new_email",
+      "value": "ana.nueva@ejemplo.co",
+      "description": "Para el cambio de correo."
+    },
+    {
+      "key": "new_password",
+      "value": "otra-clave-de-ejemplo",
+      "description": "Para recuperar la contraseña."
+    },
+    {
+      "key": "user_id",
+      "value": "",
+      "description": "Tu id. Se saca de la base local."
+    },
+    {
+      "key": "delete_user_id",
+      "value": "",
+      "description": "Id del usuario por eliminar. Va aparte de user_id para no borrar el propio por error."
+    },
+    {
+      "key": "token",
+      "value": "",
+      "description": "Lo guarda Iniciar sesión."
+    },
+    {
+      "key": "code",
+      "value": "",
+      "description": "Lo guardan los pasos Leer el código."
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Registro",
+      "description": "Crear un usuario y confirmar su correo.",
+      "item": [
+        {
+          "name": "Registrar un usuario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 202\", function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ]
+            },
+            "description": "Pública. Responde lo mismo exista o no el correo. Si ya existía, no llega ningún código.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"first_name\": \"Mariana\",\n  \"last_name\": \"Quintero\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Leer el código de registro (Mailpit)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"code\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Guarda en {{code}} el código de 6 dígitos del último correo.",
+                  "pm.test(\"El último correo es para la variable email\", function () {",
+                  "  const to = pm.response.json().To.map(function (t) { return t.Address; });",
+                  "  pm.expect(to).to.include(pm.collectionVariables.get(\"email\"));",
+                  "});",
+                  "pm.test(\"El correo trae un código\", function () {",
+                  "  const found = pm.response.json().Text.match(/^\\s+(\\d{6})\\s*$/m);",
+                  "  pm.expect(found).to.not.equal(null);",
+                  "  pm.collectionVariables.set(\"code\", found[1]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{mailpit_url}}/api/v1/message/latest",
+              "host": [
+                "{{mailpit_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "message",
+                "latest"
+              ]
+            },
+            "description": "No es parte de la API: lee el último correo en Mailpit, el servidor de correo local, y guarda el código en `code`. Si falla con 404, todavía no llegó ningún correo."
+          },
+          "response": []
+        },
+        {
+          "name": "Confirmar el correo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verification/confirm",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verification",
+                "confirm"
+              ]
+            },
+            "description": "Pública. Usa el código guardado en `code`.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"code\": \"{{code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Pedir un código de verificación nuevo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 202\", function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verification/resend",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verification",
+                "resend"
+              ]
+            },
+            "description": "Pública. Solo envía un código si el correo está sin confirmar y pasó un minuto desde el anterior.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Sesión",
+      "description": "Abrir una sesión. Las demás carpetas usan su token.",
+      "item": [
+        {
+          "name": "Iniciar sesión",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set(\"token\", pm.response.json().token);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "login"
+              ]
+            },
+            "description": "Pública. Guarda el token en `token`; las rutas con sesión lo usan solas.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Mi usuario",
+      "description": "Datos y preferencias. Necesitan `user_id`.",
+      "item": [
+        {
+          "name": "Consultar un usuario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{user_id}}",
+                  "description": "Id del usuario."
+                }
+              ]
+            },
+            "description": "El propio usuario o un administrador."
+          },
+          "response": []
+        },
+        {
+          "name": "Actualizar un usuario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{user_id}}",
+                  "description": "Id del usuario."
+                }
+              ]
+            },
+            "description": "Solo cambian los campos que llegan. `role` e `is_active` solo los cambia un administrador. El correo no se cambia aquí.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"Mariana\",\n  \"last_name\": \"Quintero\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar las preferencias",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users/:id/preferences",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id",
+                "preferences"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{user_id}}",
+                  "description": "Id del usuario."
+                }
+              ]
+            },
+            "description": "El propio usuario o un administrador."
+          },
+          "response": []
+        },
+        {
+          "name": "Cambiar las preferencias",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users/:id/preferences",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id",
+                "preferences"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{user_id}}",
+                  "description": "Id del usuario."
+                }
+              ]
+            },
+            "description": "Solo el propio usuario. Admite COP, USD o EUR.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"main_currency\": \"USD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Cambiar el correo",
+      "description": "El código llega al correo nuevo. Al terminar, `email` pasa a ser el nuevo.",
+      "item": [
+        {
+          "name": "Pedir un cambio de correo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 202\", function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users/:id/email-change",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id",
+                "email-change"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{user_id}}",
+                  "description": "Id del usuario."
+                }
+              ]
+            },
+            "description": "Solo el propio usuario, con su contraseña actual. Hay que esperar un minuto entre dos códigos.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"new_email\": \"{{new_email}}\",\n  \"current_password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Leer el código del cambio (Mailpit)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"code\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Guarda en {{code}} el código de 6 dígitos del último correo.",
+                  "pm.test(\"El último correo es para la variable new_email\", function () {",
+                  "  const to = pm.response.json().To.map(function (t) { return t.Address; });",
+                  "  pm.expect(to).to.include(pm.collectionVariables.get(\"new_email\"));",
+                  "});",
+                  "pm.test(\"El correo trae un código\", function () {",
+                  "  const found = pm.response.json().Text.match(/^\\s+(\\d{6})\\s*$/m);",
+                  "  pm.expect(found).to.not.equal(null);",
+                  "  pm.collectionVariables.set(\"code\", found[1]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{mailpit_url}}/api/v1/message/latest",
+              "host": [
+                "{{mailpit_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "message",
+                "latest"
+              ]
+            },
+            "description": "No es parte de la API: lee el último correo en Mailpit, el servidor de correo local, y guarda el código en `code`. Si falla con 404, todavía no llegó ningún correo."
+          },
+          "response": []
+        },
+        {
+          "name": "Confirmar el cambio de correo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set(\"email\", pm.collectionVariables.get(\"new_email\"));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users/:id/email-change/confirm",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id",
+                "email-change",
+                "confirm"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{user_id}}",
+                  "description": "Id del usuario."
+                }
+              ]
+            },
+            "description": "Cierra las demás sesiones y conserva la actual.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{code}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Recuperar la contraseña",
+      "description": "Cierra todas las sesiones: después hay que iniciar sesión otra vez. Al terminar, `password` pasa a ser la nueva.",
+      "item": [
+        {
+          "name": "Pedir un código para recuperar la contraseña",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 202\", function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/password-reset",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "password-reset"
+              ]
+            },
+            "description": "Pública. Responde lo mismo exista o no el correo.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Leer el código de recuperación (Mailpit)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.unset(\"code\");"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Guarda en {{code}} el código de 6 dígitos del último correo.",
+                  "pm.test(\"El último correo es para la variable email\", function () {",
+                  "  const to = pm.response.json().To.map(function (t) { return t.Address; });",
+                  "  pm.expect(to).to.include(pm.collectionVariables.get(\"email\"));",
+                  "});",
+                  "pm.test(\"El correo trae un código\", function () {",
+                  "  const found = pm.response.json().Text.match(/^\\s+(\\d{6})\\s*$/m);",
+                  "  pm.expect(found).to.not.equal(null);",
+                  "  pm.collectionVariables.set(\"code\", found[1]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            },
+            "url": {
+              "raw": "{{mailpit_url}}/api/v1/message/latest",
+              "host": [
+                "{{mailpit_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "message",
+                "latest"
+              ]
+            },
+            "description": "No es parte de la API: lee el último correo en Mailpit, el servidor de correo local, y guarda el código en `code`. Si falla con 404, todavía no llegó ningún correo."
+          },
+          "response": []
+        },
+        {
+          "name": "Poner una contraseña nueva",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set(\"password\", pm.collectionVariables.get(\"new_password\"));",
+                  "  pm.collectionVariables.unset(\"token\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/password-reset/confirm",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "password-reset",
+                "confirm"
+              ]
+            },
+            "description": "Pública. No abre una sesión.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"code\": \"{{code}}\",\n  \"new_password\": \"{{new_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Administración",
+      "description": "Solo con la sesión de un administrador; con otro usuario responden 403.",
+      "item": [
+        {
+          "name": "Listar usuarios",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users?limit=10&offset=0",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "10"
+                },
+                {
+                  "key": "offset",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "Hasta 100 por página."
+          },
+          "response": []
+        },
+        {
+          "name": "Eliminar un usuario",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users/:id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{delete_user_id}}",
+                  "description": "Id del usuario."
+                }
+              ]
+            },
+            "description": "Elimina el usuario de `delete_user_id`. Esa variable empieza vacía a propósito."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "7. Cerrar sesión",
+      "description": "Van al final porque dejan el token sin uso.",
+      "item": [
+        {
+          "name": "Cerrar la sesión actual",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204\", function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 204) {",
+                  "  pm.collectionVariables.unset(\"token\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "logout"
+              ]
+            },
+            "description": "Cierra la sesión del token guardado."
+          },
+          "response": []
+        },
+        {
+          "name": "Cerrar todas las sesiones",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 204\", function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 204) {",
+                  "  pm.collectionVariables.unset(\"token\");",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/logout/all",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "logout",
+                "all"
+              ]
+            },
+            "description": "Cierra todas las sesiones del usuario, incluida la actual."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
