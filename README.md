@@ -105,6 +105,28 @@ make build     # Compilar binario
 make test      # Ejecutar tests
 ```
 
+## 📖 Catálogo de la API
+
+`/docs` muestra todos los endpoints con Swagger UI y permite probarlos contra tu API local. Está apagado por defecto.
+
+1. En tu `.env`, pon `API_DOCS=true` y reinicia la API. Solo admite `true` o `false`, y con `APP_ENV=production` el servidor no arranca si está en `true`.
+2. Abre la dirección que aparece en el log: `http://<SERVER_HOST>:<SERVER_PORT>/docs`. Necesita internet, porque carga Swagger UI desde un CDN.
+
+Para probar una ruta con sesión:
+
+1. Abre `POST /api/v1/login`, pulsa **Try it out**, escribe un usuario con el correo confirmado y pulsa **Execute**.
+2. Copia el `token` de la respuesta, pulsa **Authorize** y pégalo.
+3. Ejecuta cualquier ruta con candado. El token se pierde al recargar la página.
+
+Algunas rutas piden el id del usuario. En local se consulta en la base:
+
+```bash
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT id, email FROM users"'
+```
+
+Los códigos que la API envía por correo se ven en Mailpit: http://localhost:8025.
+
+El catálogo es [`internal/apidocs/openapi.yaml`](internal/apidocs/openapi.yaml), en formato OpenAPI 3.0.3. También se puede importar en otras herramientas. Las pruebas fallan si no coincide con las rutas o con las respuestas de la API.
 
 ## 🧪 Pruebas
 ```bash

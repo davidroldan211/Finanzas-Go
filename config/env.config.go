@@ -18,6 +18,11 @@ type Config struct {
 	SMTP         SMTPConfig
 	Verification VerificationConfig
 	RateLimit    RateLimitConfig
+	Docs         DocsConfig
+
+	// invalidDocsFlag recuerda que API_DOCS traía un valor no admitido, para
+	// que lo rechace validateRequired y no la lectura.
+	invalidDocsFlag bool
 }
 
 type DatabaseConfig struct {
@@ -66,6 +71,12 @@ type RateLimitConfig struct {
 	Key string
 }
 
+// DocsConfig decide si se publica el catálogo de la API en /docs (SPEC 08).
+// Está apagado por defecto y no se puede encender en producción.
+type DocsConfig struct {
+	Enabled bool // API_DOCS
+}
+
 // MinRateLimitKeyBytes es el largo mínimo de RATE_LIMIT_KEY.
 const MinRateLimitKeyBytes = 32
 
@@ -76,7 +87,7 @@ const noTrustedProxies = "none"
 // MinVerificationCodeKeyBytes es el largo mínimo de VERIFICATION_CODE_KEY.
 const MinVerificationCodeKeyBytes = 32
 
-// Errores de configuración obligatoria (SPEC 02 y SPEC 05). El servidor no arranca
+// Errores de configuración (SPEC 02, SPEC 05 y SPEC 08). El servidor no arranca
 // con cualquiera de ellos.
 var (
 	ErrMissingCodeKey = errors.New("config: falta VERIFICATION_CODE_KEY")
@@ -87,6 +98,9 @@ var (
 	// llegarían juntos a los topes por IP.
 	ErrMissingProxies = errors.New("config: falta TRUSTED_PROXIES en producción (usa none si no hay proxy)")
 	ErrMissingSMTP    = errors.New("config: faltan SMTP_HOST, SMTP_PORT o SMTP_FROM")
+	// Los mensajes no repiten el valor recibido.
+	ErrDocsInProduction = errors.New("config: API_DOCS no puede ser true con APP_ENV=production (quítala o usa false)")
+	ErrInvalidDocsFlag  = errors.New("config: API_DOCS solo admite true o false (corrígela o déjala vacía)")
 )
 
 // LoadConfig carga la configuración completa del servidor y falla si falta
@@ -125,6 +139,7 @@ func fromEnv() (*Config, error) {
 
 // readEnv lee las variables de entorno sin validar las obligatorias.
 func readEnv() *Config {
+	docsFlag := os.Getenv("API_DOCS")
 	Config := &Config{
 		Database: DatabaseConfig{
 			Host:     getEnv("DB_HOST", "localhost"),
@@ -155,12 +170,17 @@ func readEnv() *Config {
 		RateLimit: RateLimitConfig{
 			Key: os.Getenv("RATE_LIMIT_KEY"),
 		},
+		Docs: DocsConfig{
+			Enabled: docsFlag == "true",
+		},
+		invalidDocsFlag: docsFlag != "" && docsFlag != "true" && docsFlag != "false",
 	}
 	Config.SMTP.RequireTLS = !Config.IsDevelopment()
 	return Config
 }
 
-// validateRequired revisa los valores que no tienen default seguro.
+// validateRequired revisa los valores que no tienen default seguro y los que
+// no se admiten.
 func (c *Config) validateRequired() error {
 	switch {
 	case c.Verification.CodeKey == "":
@@ -175,6 +195,10 @@ func (c *Config) validateRequired() error {
 		return ErrMissingProxies
 	case c.SMTP.Host == "" || c.SMTP.Port == 0 || c.SMTP.From == "":
 		return ErrMissingSMTP
+	case c.invalidDocsFlag:
+		return ErrInvalidDocsFlag
+	case c.IsProduction() && c.Docs.Enabled:
+		return ErrDocsInProduction
 	}
 	return nil
 }

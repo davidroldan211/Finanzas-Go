@@ -1,15 +1,11 @@
 package main
 
 import (
-	"context"
 	"finanzas-api/config"
-	"finanzas-api/internal/auth"
 	attemptspg "finanzas-api/internal/shared/attempts/postgres"
 	DataBase "finanzas-api/internal/shared/db"
 	"finanzas-api/internal/shared/email"
 	"finanzas-api/internal/shared/security"
-	"finanzas-api/internal/users"
-	"finanzas-api/internal/verification"
 	"fmt"
 	"log"
 	"strconv"
@@ -88,36 +84,22 @@ func main() {
 		RequireTLS: config.SMTP.RequireTLS,
 	}), email.DefaultAsyncTimeout)
 
-	authModule := auth.NewModule(db, hasher, dummyHash, security.NewSessionTokens(), limiter)
+	registerRoutes(r, routeDeps{
+		db:            db,
+		hasher:        hasher,
+		dummyHash:     dummyHash,
+		sessionTokens: security.NewSessionTokens(),
+		codes:         codes,
+		mailer:        mailer,
+		limiter:       limiter,
+	})
 
-	// users y verification se necesitan mutuamente: el registro (users)
-	// inicia la verificación y la confirmación (verification) marca el
-	// correo en users (C12: solo users escribe su tabla). El ciclo se rompe
-	// con un EmailConfirmer que delega en userModule, asignado justo después.
-	var userModule *users.Module
-	verifyModule := verification.NewVerificationModule(db, codes, mailer,
-		emailConfirmerFunc(func(ctx context.Context, userID uuid.UUID) error {
-			return userModule.Service.MarkEmailVerified(ctx, userID)
-		}), limiter)
-	userModule = users.NewModule(db, hasher, verifyModule.Service,
-		hasher, emailChangeAdapter{verification: verifyModule.Service}, mailer,
-		passwordResetAdapter{verification: verifyModule.Service}, mailer, authModule.Service, limiter)
+	address := config.Server.Host + ":" + strconv.Itoa(config.Server.Port)
+	registerDocs(r, config.Docs.Enabled, address)
 
-	authModule.RegisterRoutes(r)
-	userModule.RegisterRoutes(r, authModule.Guard())
-	verifyModule.RegisterRoutes(r)
-
-	log.Println("🚀 Servidor iniciado en " + config.Server.Host + ":" + strconv.Itoa(config.Server.Port))
-	if err := r.Run(config.Server.Host + ":" + strconv.Itoa(config.Server.Port)); err != nil {
+	log.Println("🚀 Servidor iniciado en " + address)
+	if err := r.Run(address); err != nil {
 		log.Fatalf("Error iniciando el servidor: %v", err)
 	}
 
-}
-
-// emailConfirmerFunc adapta una función al puerto
-// verification/port/out.EmailConfirmer.
-type emailConfirmerFunc func(ctx context.Context, userID uuid.UUID) error
-
-func (f emailConfirmerFunc) MarkEmailVerified(ctx context.Context, userID uuid.UUID) error {
-	return f(ctx, userID)
 }
