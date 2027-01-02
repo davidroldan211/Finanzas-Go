@@ -23,7 +23,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	token, err := h.service.Login(c.Request.Context(), in.LoginCommand{
+	result, err := h.service.Login(c.Request.Context(), in.LoginCommand{
 		Email: req.Email, Password: req.Password, ClientIP: c.ClientIP(),
 	})
 	if err != nil {
@@ -31,5 +31,5 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	c.JSON(nethttp.StatusOK, LoginResponse{Token: token})
+	c.JSON(nethttp.StatusOK, LoginResponse{Token: result.Token, UserID: result.UserID})
 }

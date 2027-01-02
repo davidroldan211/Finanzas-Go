@@ -63,6 +63,24 @@ func (h *UserHandler) GetUser(c *gin.Context) {
 	c.JSON(nethttp.StatusOK, gin.H{"user": toUserResponse(user)})
 }
 
+// GetMe devuelve el perfil del usuario de la sesión. No lee ningún id de la
+// petición, para que no se pueda pedir el de otro (SPEC 09, C1).
+func (h *UserHandler) GetMe(c *gin.Context) {
+	actor, ok := actorFrom(c)
+	if !ok {
+		httpx.Abort(c, httpx.Unauthorized(""))
+		return
+	}
+
+	user, err := h.userService.GetByID(c.Request.Context(), actor, actor.ID)
+	if err != nil {
+		httpx.Abort(c, toAppError(err))
+		return
+	}
+
+	c.JSON(nethttp.StatusOK, gin.H{"user": toUserResponse(user)})
+}
+
 // emailNotUpdatableMessage va en fields.email cuando PUT trae el correo.
 const emailNotUpdatableMessage = "el correo no se cambia aquí; usa /api/v1/users/:id/email-change"
 

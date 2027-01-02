@@ -45,10 +45,15 @@ func loginService(finder *stubUserFinder, verifier *stubPasswordVerifier, f *fak
 }
 
 // assertNoSession comprueba que un rechazo no abrió ni borró sesiones.
-func assertNoSession(t *testing.T, f *fakeSessions, token string) {
+func assertNoSession(t *testing.T, f *fakeSessions, results ...in.LoginResult) {
 	t.Helper()
-	if len(f.calls) != 0 || token != "" {
-		t.Fatalf("a rejected login must not touch sessions nor return a token, got %v, %q", f.calls, token)
+	if len(f.calls) != 0 {
+		t.Fatalf("a rejected login must not touch sessions, got %v", f.calls)
+	}
+	for _, got := range results {
+		if got != (in.LoginResult{}) {
+			t.Fatalf("a rejected login must return an empty result, got %+v", got)
+		}
 	}
 }
 
@@ -62,8 +67,8 @@ func TestLogin_Success_OpensSessionAndStoresOnlyTheHash(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Login returned error: %v", err)
 	}
-	if got != presented {
-		t.Fatalf("expected the generated token, got %q", got)
+	if want := (in.LoginResult{Token: presented, UserID: ownerID}); got != want {
+		t.Fatalf("expected %+v, got %+v", want, got)
 	}
 	want := []string{"delete-expired " + ownerID.String(), "create " + ownerID.String()}
 	if !reflect.DeepEqual(f.calls, want) {
@@ -91,7 +96,7 @@ func TestLogin_UnknownEmail_And_WrongPassword_ReturnSameError(t *testing.T) {
 	if !errors.Is(err1, domain.ErrInvalidCredentials) || !errors.Is(err2, domain.ErrInvalidCredentials) {
 		t.Fatalf("expected both to be ErrInvalidCredentials, got %v and %v", err1, err2)
 	}
-	assertNoSession(t, sessions, got1+got2)
+	assertNoSession(t, sessions, got1, got2)
 }
 
 func TestLogin_InactiveUser(t *testing.T) {
@@ -113,11 +118,25 @@ func TestLogin_SessionError_Propagates(t *testing.T) {
 	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
 		return activeCredentials, nil
 	}}
-	f := &fakeSessions{err: errors.New("db down")}
+	boom := errors.New("db down")
 
-	got, err := loginService(finder, &stubPasswordVerifier{}, f).Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
-	if !errors.Is(err, f.err) || got != "" {
-		t.Fatalf("expected the error and no token, got %q, %v", got, err)
+	for name, tc := range map[string]struct {
+		sessions *fakeSessions
+		tokens   fakeSessionTokens
+	}{
+		"al borrar las vencidas": {&fakeSessions{err: boom}, fakeSessionTokens{}},
+		"al generar el valor":    {&fakeSessions{}, fakeSessionTokens{generateErr: boom}},
+		"al crear la sesión":     {&fakeSessions{createErr: boom}, fakeSessionTokens{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := loginService(finder, &stubPasswordVerifier{}, tc.sessions)
+			svc.sessionTokens = tc.tokens
+
+			got, err := svc.Login(context.Background(), in.LoginCommand{Email: "a@b.com", Password: "secret1"})
+			if !errors.Is(err, boom) || got != (in.LoginResult{}) {
+				t.Fatalf("expected the error and an empty result, got %+v, %v", got, err)
+			}
+		})
 	}
 }
 

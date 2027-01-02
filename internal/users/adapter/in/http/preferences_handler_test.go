@@ -40,6 +40,7 @@ type prefPorts struct {
 	memUserRepository
 	users          map[uuid.UUID]*domain.User
 	repoErr        error
+	reads          int // llamadas a FindByID
 	currencyWrites int
 	roles          []string // roles del guard por el que pasó la petición
 }
@@ -63,6 +64,7 @@ func (p *prefPorts) currency(id string) money.Currency {
 }
 
 func (p *prefPorts) FindByID(ctx context.Context, id uuid.UUID) (*domain.User, error) {
+	p.reads++
 	if p.repoErr != nil {
 		return nil, p.repoErr
 	}

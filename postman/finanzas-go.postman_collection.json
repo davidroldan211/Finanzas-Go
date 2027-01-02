@@ -2,7 +2,7 @@
   "info": {
     "name": "Finanzas-Go",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Todos los endpoints de la API, ordenados como se usan.\n\n**Para empezar**\n\n1. Arranca la API (`make run`) y Mailpit (`docker compose up -d`).\n2. En la pestaña *Variables*, pon en `email` y `password` los del usuario con el que vas a probar.\n3. Sigue las carpetas en orden. *Iniciar sesión* guarda el token y los pasos *Leer el código* guardan el código del correo.\n4. Pon en `user_id` tu id. La API todavía no lo devuelve: el README explica cómo sacarlo de la base local.\n\nEl detalle de cada respuesta está en `internal/apidocs/openapi.yaml`, o en `/docs` con `API_DOCS=true`.\n\nEs para uso local. No guardes aquí contraseñas ni tokens reales."
+    "description": "Todos los endpoints de la API, ordenados como se usan.\n\n**Para empezar**\n\n1. Arranca la API (`make run`) y Mailpit (`docker compose up -d`).\n2. En la pestaña *Variables*, pon en `email` y `password` los del usuario con el que vas a probar.\n3. Sigue las carpetas en orden. *Iniciar sesión* guarda el token y tu id, y los pasos *Leer el código* guardan el código del correo.\n\nEl detalle de cada respuesta está en `internal/apidocs/openapi.yaml`, o en `/docs` con `API_DOCS=true`.\n\nEs para uso local. No guardes aquí contraseñas ni tokens reales."
   },
   "auth": {
     "type": "bearer",
@@ -48,7 +48,7 @@
     {
       "key": "user_id",
       "value": "",
-      "description": "Tu id. Se saca de la base local."
+      "description": "Tu id. Lo guarda Iniciar sesión."
     },
     {
       "key": "delete_user_id",
@@ -296,6 +296,10 @@
                   "",
                   "if (pm.response.code === 200) {",
                   "  pm.collectionVariables.set(\"token\", pm.response.json().token);",
+                  "  pm.collectionVariables.set(\"user_id\", pm.response.json().user_id);",
+                  "  pm.test(\"Devuelve el id del usuario\", function () {",
+                  "    pm.expect(pm.response.json().user_id).to.be.a(\"string\").and.not.empty;",
+                  "  });",
                   "}"
                 ]
               }
@@ -320,7 +324,7 @@
                 "login"
               ]
             },
-            "description": "Pública. Guarda el token en `token`; las rutas con sesión lo usan solas.",
+            "description": "Pública. Guarda `token` y `user_id`; las rutas con sesión usan el token solas.",
             "auth": {
               "type": "noauth"
             },
@@ -340,8 +344,45 @@
     },
     {
       "name": "3. Mi usuario",
-      "description": "Datos y preferencias. Necesitan `user_id`.",
+      "description": "Datos y preferencias. Usan `user_id`, que lo guarda Iniciar sesión.",
       "item": [
+        {
+          "name": "Mi perfil",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Responde 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Es el usuario de la sesión\", function () {",
+                  "  pm.expect(pm.response.json().user.id).to.equal(pm.collectionVariables.get(\"user_id\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/users/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me"
+              ]
+            },
+            "description": "Devuelve el usuario de la sesión. Sirve al reabrir la app, cuando solo queda el token guardado."
+          },
+          "response": []
+        },
         {
           "name": "Consultar un usuario",
           "event": [

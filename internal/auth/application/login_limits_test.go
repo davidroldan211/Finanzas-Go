@@ -50,7 +50,7 @@ var (
 
 // limitedLogin ejecuta un login y devuelve las llamadas al limitador y las
 // veces que se consultó al usuario o se comparó la contraseña.
-func limitedLogin(creds *domain.Credentials, matches bool, l *fakeLimiter) (checks int, err error) {
+func limitedLogin(creds *domain.Credentials, matches bool, l *fakeLimiter) (got in.LoginResult, checks int, err error) {
 	finder := &stubUserFinder{findByEmailFunc: func(ctx context.Context, email string) (*domain.Credentials, error) {
 		checks++
 		if creds == nil {
@@ -62,14 +62,17 @@ func limitedLogin(creds *domain.Credentials, matches bool, l *fakeLimiter) (chec
 	svc := loginService(finder, verifier, &fakeSessions{})
 	svc.limiter = l
 	// Con mayúsculas y espacios: cambiar cómo se escribe no da más intentos.
-	_, err = svc.Login(context.Background(), in.LoginCommand{Email: " A@B.com ", Password: "x", ClientIP: "203.0.113.7"})
-	return checks, err
+	got, err = svc.Login(context.Background(), in.LoginCommand{Email: " A@B.com ", Password: "x", ClientIP: "203.0.113.7"})
+	return got, checks, err
 }
 
 func TestLogin_LimitReached_ChecksNothing(t *testing.T) {
 	l := &fakeLimiter{takeErr: &attempts.LimitError{RetryAfter: time.Minute}}
-	checks, err := limitedLogin(activeCredentials, true, l)
+	got, checks, err := limitedLogin(activeCredentials, true, l)
 
+	if got != (in.LoginResult{}) {
+		t.Fatalf("expected an empty result, got %+v", got)
+	}
 	var limit *attempts.LimitError
 	if !errors.As(err, &limit) || checks != 0 {
 		t.Fatalf("expected a LimitError without any check, got %v after %d checks", err, checks)
@@ -81,8 +84,8 @@ func TestLogin_LimitReached_ChecksNothing(t *testing.T) {
 
 func TestLogin_LimiterFails_ChecksNothing(t *testing.T) {
 	boom := errors.New("db down")
-	checks, err := limitedLogin(activeCredentials, true, &fakeLimiter{takeErr: boom})
-	if !errors.Is(err, boom) || checks != 0 {
+	got, checks, err := limitedLogin(activeCredentials, true, &fakeLimiter{takeErr: boom})
+	if !errors.Is(err, boom) || checks != 0 || got != (in.LoginResult{}) {
 		t.Fatalf("expected the infra error without any check, got %v after %d checks", err, checks)
 	}
 }
@@ -92,7 +95,7 @@ func TestLogin_LimiterFails_ChecksNothing(t *testing.T) {
 func TestLogin_Failures_KeepTheAttempt(t *testing.T) {
 	for name, creds := range map[string]*domain.Credentials{"contraseña incorrecta": activeCredentials, "correo desconocido": nil} {
 		l := &fakeLimiter{}
-		if _, err := limitedLogin(creds, false, l); !errors.Is(err, domain.ErrInvalidCredentials) {
+		if _, _, err := limitedLogin(creds, false, l); !errors.Is(err, domain.ErrInvalidCredentials) {
 			t.Fatalf("%s: expected ErrInvalidCredentials, got %v", name, err)
 		}
 		if !reflect.DeepEqual(l.calls, takeCalls) {
@@ -116,7 +119,7 @@ func TestLogin_RightPassword_ForgivesTheAttempt(t *testing.T) {
 		"sin verificar": {&unverified, domain.ErrEmailNotVerified},
 	} {
 		l := &fakeLimiter{}
-		if _, err := limitedLogin(tc.creds, true, l); !errors.Is(err, tc.want) {
+		if _, _, err := limitedLogin(tc.creds, true, l); !errors.Is(err, tc.want) {
 			t.Fatalf("%s: expected %v, got %v", name, tc.want, err)
 		}
 		if want := append(append([]string{}, takeCalls...), forgiveCalls...); !reflect.DeepEqual(l.calls, want) {
@@ -131,7 +134,7 @@ func TestLogin_ForgiveFails_StillLogsInWithoutPersonalDataInLogs(t *testing.T) {
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(prev); log.SetFlags(prevFlags) })
 
-	if _, err := limitedLogin(activeCredentials, true, &fakeLimiter{backErr: errors.New("falló a@b.com 203.0.113.7")}); err != nil {
+	if _, _, err := limitedLogin(activeCredentials, true, &fakeLimiter{backErr: errors.New("falló a@b.com 203.0.113.7")}); err != nil {
 		t.Fatalf("expected the login to go on, got %v", err)
 	}
 	out := buf.String()

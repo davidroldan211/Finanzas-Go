@@ -73,6 +73,8 @@ Módulos existentes: `auth`, `users`, `verification`. Regla verificada por `make
 
 **Sesiones** (SPEC 04): una fila en `sessions` por cada inicio de sesión. El token son 32 bytes aleatorios y solo se guarda su SHA-256; cerrar una sesión borra la fila. Vence a los 7 días sin uso y a los 30 días de creada (constantes en `internal/auth/domain/session.go`). Un módulo que necesite cerrar sesiones define su propio `port/out` y `main` le pasa `authModule.Service`, como `users/port/out.SessionRevoker`: cambiar el correo cierra las demás; recuperar la contraseña, desactivar o eliminar a un usuario las cierra todas.
 
+**Quién tiene la sesión** (SPEC 09): el login devuelve `token` y `user_id`, y `GET /api/v1/users/me` devuelve el perfil con el mismo formato que `GET /api/v1/users/:id`. El id sale siempre del actor de la sesión, nunca de la petición. `me` solo existe en esa ruta; las demás usan `:id`.
+
 ### Piezas transversales
 
 - `config/env.config.go` — config tipada desde variables de entorno (`Database`, `Server`, `App`, `SMTP`, `Verification`, `RateLimit`, `Docs`). Solo `main.go` la importa; ningún módulo la conoce.
